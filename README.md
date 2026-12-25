@@ -26,6 +26,18 @@ The platform will help operations teams:
 This project uses a fictional financial services organization
 and synthetic operational data.
 
+## Solution Design
+
+The Phase 1 design package documents the business case, customer
+requirements, architecture, architecture decisions, and security
+design:
+
+- [Business case](docs/business-case.md)
+- [Customer requirements](docs/customer-requirements.md)
+- [Architecture](docs/architecture.md)
+- [Architecture decisions](docs/architecture-decisions.md)
+- [Security design](docs/security-design.md)
+
 ## Business Problem
 
 Enterprise operations teams frequently investigate incidents
