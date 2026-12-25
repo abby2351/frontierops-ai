@@ -125,24 +125,19 @@ Automated remediation is excluded from the initial release.
 
 frontierops-ai/
 ├── README.md
-├── docs/
+├── docs/                 # Business and architecture documentation
 ├── infrastructure/
-│   └── terraform/
-│       ├── modules/
-│       └── environments/
+│   └── terraform/        # Azure infrastructure
 ├── src/
-│   ├── api/
-│   ├── agents/
-│   ├── integrations/
-│   ├── orchestration/
-│   └── security/
+│   ├── api/              # FastAPI application
+│   ├── agents/           # AI agent implementations
+│   ├── integrations/     # Azure service integrations
+│   └── security/         # Authorization and governance
 ├── data/
-│   └── synthetic/
-├── evaluations/
-├── pipelines/
-├── tests/
-├── scripts/
-└── demo/
+│   └── synthetic/        # Synthetic incident datasets
+├── evaluations/          # AI evaluation framework
+├── pipelines/            # Azure DevOps pipelines
+└── tests/                # Automated tests
 
 ## Demonstration Scenarios
 
