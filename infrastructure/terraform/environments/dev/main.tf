@@ -1,14 +1,70 @@
-module "rg" { source = "../../modules/resource_group" name = "rg-${local.prefix}" location = var.location tags = local.tags }
-module "storage" { source = "../../modules/storage" name = "fo${replace(local.prefix,"-","")}" location = var.location resource_group_name = module.rg.name tags = local.tags }
-module "monitoring" { source = "../../modules/monitoring" name = "log-${local.prefix}" location = var.location resource_group_name = module.rg.name tags = local.tags }
-module "vault" { source = "../../modules/key_vault" name = "kv-${local.prefix}" location = var.location resource_group_name = module.rg.name tags = local.tags }
-module "search" { source = "../../modules/ai_search" name = "srch-${local.prefix}" location = var.location resource_group_name = module.rg.name tags = local.tags }
-module "foundry" { source = "../../modules/foundry" name = "ai-${local.prefix}" location = var.location resource_group_id = module.rg.id tags = local.tags }
-module "identity" { source = "../../modules/identity" name = "id-${local.prefix}" location = var.location resource_group_name = module.rg.name tags = local.tags }
-module "hosting" { source = "../../modules/hosting" name = "app-${local.prefix}" location = var.location resource_group_name = module.rg.name identity_id = module.identity.id tags = local.tags }
+module "rg" {
+  source   = "../../modules/resource_group"
+  name     = "rg-${local.prefix}"
+  location = var.location
+  tags     = local.tags
+}
+
+module "storage" {
+  source              = "../../modules/storage"
+  name                = "fo${replace(local.prefix, "-", "")}"
+  location            = var.location
+  resource_group_name = module.rg.name
+  tags                = local.tags
+}
+
+module "monitoring" {
+  source              = "../../modules/monitoring"
+  name                = "log-${local.prefix}"
+  location            = var.location
+  resource_group_name = module.rg.name
+  tags                = local.tags
+}
+
+module "vault" {
+  source              = "../../modules/key_vault"
+  name                = "kv-${local.prefix}"
+  location            = var.location
+  resource_group_name = module.rg.name
+  tags                = local.tags
+}
+
+module "search" {
+  source              = "../../modules/ai_search"
+  name                = "srch-${local.prefix}"
+  location            = var.location
+  resource_group_name = module.rg.name
+  tags                = local.tags
+}
+
+module "foundry" {
+  source            = "../../modules/foundry"
+  name              = "ai-${local.prefix}"
+  location          = var.location
+  resource_group_id = module.rg.id
+  tags              = local.tags
+}
+
+module "identity" {
+  source              = "../../modules/identity"
+  name                = "id-${local.prefix}"
+  location            = var.location
+  resource_group_name = module.rg.name
+  tags                = local.tags
+}
+
+module "hosting" {
+  source              = "../../modules/hosting"
+  name                = "app-${local.prefix}"
+  location            = var.location
+  resource_group_name = module.rg.name
+  identity_id         = module.identity.id
+  tags                = local.tags
+}
+
 resource "azurerm_role_assignment" "storage_reader" {
- scope = module.storage.id
- role_definition_name = "Storage Blob Data Reader"
- principal_id = module.identity.principal_id
- skip_service_principal_aad_check = true
+  scope                            = module.storage.id
+  role_definition_name             = "Storage Blob Data Reader"
+  principal_id                     = module.identity.principal_id
+  skip_service_principal_aad_check = true
 }
