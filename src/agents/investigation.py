@@ -24,34 +24,138 @@ def local_report(incident: dict) -> dict:
         'limitations': ['Synthetic evidence only.', 'Causality is not established.']
     }
 
+
+def _validate_evidence_references(item: dict, allowed: set[str]) -> None:
+    evidence_ids = item.get('evidence_ids')
+    if evidence_ids is not None and (
+        not isinstance(evidence_ids, list)
+        or not all(isinstance(evidence_id, str) for evidence_id in evidence_ids)
+        or not set(evidence_ids).issubset(allowed)
+    ):
+        raise ValueError('Foundry response contains invalid evidence references')
+
+
+def _normalize_text(value: object, field_name: str, allowed: set[str]) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict) and isinstance(value.get('statement'), str):
+        _validate_evidence_references(value, allowed)
+        return value['statement']
+    raise ValueError(f'Foundry response field {field_name} must be text or a statement object')
+
+
+def _normalize_text_list(value: object, field_name: str, allowed: set[str]) -> list[str]:
+    if not isinstance(value, list):
+        raise ValueError(f'Foundry response field {field_name} must be a list')
+
+    normalized = []
+    for item in value:
+        if isinstance(item, str):
+            normalized.append(item)
+        elif isinstance(item, dict) and isinstance(item.get('statement'), str):
+            _validate_evidence_references(item, allowed)
+            normalized.append(item['statement'])
+        else:
+            raise ValueError(
+                f'Foundry response field {field_name} items must be text or statement objects'
+            )
+    return normalized
+
+
 def investigate(incident: dict) -> dict:
-    endpoint = os.getenv('FOUNDRY_PROJECT_ENDPOINT')
+    endpoint = os.getenv('FOUNDRY_OPENAI_ENDPOINT')
     model = os.getenv('FOUNDRY_MODEL_DEPLOYMENT')
-    if not (endpoint and model):
+    if not endpoint and not model:
         return local_report(incident)
+    if not endpoint or not model:
+        raise RuntimeError(
+            'FOUNDRY_OPENAI_ENDPOINT and FOUNDRY_MODEL_DEPLOYMENT must be configured together'
+        )
+
+    from azure.core.exceptions import AzureError
     from azure.identity import DefaultAzureCredential, get_bearer_token_provider
-    from openai import OpenAI
+    from openai import OpenAI, OpenAIError
+
     provider = get_bearer_token_provider(DefaultAzureCredential(), 'https://ai.azure.com/.default')
-    client = OpenAI(base_url=endpoint.rstrip('/') + '/openai/v1/', api_key=provider)
-    response = client.responses.create(
-        model=model,
-        instructions=('You are a read-only incident analyst. Use ONLY supplied evidence. '
-                      'Cite evidence IDs for every finding; distinguish hypotheses from facts. '
-                      'Never claim remediation was performed. Output concise JSON with keys '
-                      'summary, findings, recommended_next_steps, limitations. '
-                      'Each finding must contain statement and evidence_ids.'),
-        input=json.dumps(incident),
-    )
+    output_schema = {
+        'type': 'object',
+        'properties': {
+            'summary': {'type': 'string'},
+            'findings': {
+                'type': 'array',
+                'items': {
+                    'type': 'object',
+                    'properties': {
+                        'statement': {'type': 'string'},
+                        'evidence_ids': {
+                            'type': 'array',
+                            'items': {'type': 'string'},
+                        },
+                    },
+                    'required': ['statement', 'evidence_ids'],
+                    'additionalProperties': False,
+                },
+            },
+            'recommended_next_steps': {
+                'type': 'array',
+                'items': {'type': 'string'},
+            },
+            'limitations': {
+                'type': 'array',
+                'items': {'type': 'string'},
+            },
+        },
+        'required': ['summary', 'findings', 'recommended_next_steps', 'limitations'],
+        'additionalProperties': False,
+    }
+    try:
+        client = OpenAI(base_url=endpoint.rstrip('/') + '/openai/v1/', api_key=provider)
+        response = client.responses.create(
+            model=model,
+            instructions=('You are a read-only incident analyst. Use ONLY supplied evidence. '
+                          'Cite evidence IDs for every finding; distinguish hypotheses from facts. '
+                          'Never claim remediation was performed. Keep the summary, next steps, '
+                          'and limitations concise.'),
+            input=json.dumps(incident),
+            text={
+                'format': {
+                    'type': 'json_schema',
+                    'name': 'incident_investigation',
+                    'schema': output_schema,
+                    'strict': True,
+                }
+            },
+        )
+    except (AzureError, OpenAIError) as exc:
+        raise RuntimeError(f'Foundry inference request failed: {exc}') from exc
+
     text = response.output_text
     try:
         report = json.loads(text)
     except json.JSONDecodeError:
         raise ValueError('Foundry response was not valid JSON')
     required = {'summary','findings','recommended_next_steps','limitations'}
-    if not isinstance(report,dict) or not required.issubset(report):
+    if not isinstance(report, dict) or not required.issubset(report):
         raise ValueError('Foundry response missing required fields')
+
     allowed = {e['id'] for e in incident['evidence']}
+    report['summary'] = _normalize_text(report['summary'], 'summary', allowed)
+    report['recommended_next_steps'] = _normalize_text_list(
+        report['recommended_next_steps'], 'recommended_next_steps', allowed
+    )
+    report['limitations'] = _normalize_text_list(report['limitations'], 'limitations', allowed)
+
+    if not isinstance(report['findings'], list):
+        raise ValueError('Foundry response field findings must be a list')
+
     for finding in report['findings']:
-        if not isinstance(finding,dict) or not finding.get('evidence_ids') or not set(finding['evidence_ids']).issubset(allowed):
+        if (
+            not isinstance(finding, dict)
+            or not isinstance(finding.get('statement'), str)
+            or not finding['statement']
+            or not isinstance(finding.get('evidence_ids'), list)
+            or not finding['evidence_ids']
+        ):
             raise ValueError('Foundry finding lacks valid evidence references')
+        _validate_evidence_references(finding, allowed)
     return {'incident_id': incident['incident_id'], 'mode': 'foundry', **report}

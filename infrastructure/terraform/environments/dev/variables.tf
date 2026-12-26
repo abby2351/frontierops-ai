@@ -16,6 +16,7 @@ variable "suffix" {
 locals {
   prefix = "fo-dev-${var.suffix}"
   tags = {
+    DateCreated = "12/26/2026"
     project     = "frontierops-ai"
     environment = "dev"
     managed_by  = "terraform"

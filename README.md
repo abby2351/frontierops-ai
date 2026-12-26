@@ -4,7 +4,7 @@
 
 **Project Owner:** Abiye Owunari  
 **Project Type:** Forward Deployed Engineering Portfolio  
-**Status:** Planning and Architecture  
+**Status:** Dev API and Foundry inference deployed; MVP implementation in progress
 **Target Year:** 2027
 
 ## Overview
@@ -25,6 +25,14 @@ The platform will help operations teams:
 
 This project uses a fictional financial services organization
 and synthetic operational data.
+
+## Current Implementation Status
+
+The dev Azure foundation, GPT-5.2 model deployment, and managed-identity
+inference access are deployed. API version 0.2.0 is running in App Service;
+health, synthetic incident retrieval, and a live Foundry-backed investigation
+have been verified. The app is still public and unauthenticated, so it must only
+be used with synthetic data until access controls are added.
 
 ## Solution Design
 
@@ -178,10 +186,9 @@ The following are initial targets, not achieved results.
 - Success criteria
 
 ### Phase 2: Infrastructure
-- Terraform modules
-- Azure resources
-- Identity and access controls
-- CI/CD foundation
+- Dev Terraform foundation and Foundry project deployed
+- GPT-5.2 model deployment and inference RBAC deployed in dev
+- Web app hosting and API package deployed; CI/CD still next
 
 ### Phase 3: Data Integration
 - Synthetic incidents
@@ -190,10 +197,9 @@ The following are initial targets, not achieved results.
 - Search configuration
 
 ### Phase 4: Agentic AI
-- Investigation workflow
-- Specialized agents
-- Tool integrations
-- AI evaluation
+- Local incident investigation workflow and evidence-backed reports implemented
+- Foundry inference integration implemented and live-tested against INC-2027-001
+- Specialized agents, additional tool integrations, and AI evaluation still next
 
 ### Phase 5: DevSecOps
 - Automated testing

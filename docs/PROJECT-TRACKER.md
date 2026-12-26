@@ -1,40 +1,38 @@
 # FrontierOps AI delivery tracker
 
-Statuses: **Done** = artifact exists and validated; **Scaffolded** = implementation provided but deployment not verified; **Next** = not yet implemented.
+Statuses: **Deployed (dev)** = confirmed in the dev Terraform state/Azure inventory; **Configured** = code is ready but not applied; **Next** = not yet implemented.
 
 | ID | Deliverable | Status | Acceptance criterion |
 |---|---|---|---|
-| 3.1 | Resource group module | Scaffolded | `terraform plan` succeeds in dev |
-| 3.2 | Storage module | Scaffolded | Storage account and private container provisioned |
-| 3.3 | Log Analytics | Scaffolded | Workspace provisioned |
-| 3.4 | Application Insights | Scaffolded | Workspace-backed component provisioned |
-| 3.5 | Key Vault | Scaffolded | RBAC-enabled vault provisioned |
-| 3.6 | AI Search | Scaffolded | Search service provisioned |
-| 3.7 | Foundry account | Scaffolded | Account provisioned; project and model deployment still Next |
-| 3.8 | Managed identity and RBAC | Scaffolded | Identity assigned to app; storage reader role verified |
-| 3.9 | App hosting | Scaffolded | Linux App Service plan and web app provisioned; package deployment Next |
-| 3.10 | Dev and production-like environments | Scaffolded | Independent plans, state, and deployment validation |
+| 3.1 | Resource group module | Deployed (dev) | Resource group exists in Azure and Terraform state |
+| 3.2 | Storage module | Deployed (dev) | Storage account and incident container are tracked |
+| 3.3 | Log Analytics | Deployed (dev) | Workspace exists in Azure and Terraform state |
+| 3.4 | Application Insights | Deployed (dev) | Workspace-backed component exists in Azure |
+| 3.5 | Key Vault | Deployed (dev) | RBAC-enabled vault exists in Azure |
+| 3.6 | AI Search | Deployed (dev) | Search service exists in Azure |
+| 3.7 | Foundry account, project, and model | Deployed (dev) | Account, project, and GPT-5.2 Global Standard deployment report Succeeded |
+| 3.8 | Managed identity and RBAC | Deployed (dev) | App identity has `Cognitive Services OpenAI User` and `Storage Blob Data Reader` |
+| 3.9 | App hosting | Deployed (dev); API v0.2.0 running | Configure authentication/access restrictions before real data |
+| 3.10 | Dev and production-like environments | Dev deployed; prod configured | Validate production plan and deploy only after dev verification |
 | 4.1 | Incident ID API | Done (code) | GET synthetic incident by ID |
 | 4.2 | Synthetic incident evidence | Done (code) | Fixture includes deployment, metrics, diagnostics |
-| 4.3 | Foundry reasoning adapter | Scaffolded | Live model returns valid JSON report |
-| 4.4 | Evidence-backed report | Done (local code) | Findings cite evidence IDs |
-| 4.5 | Tests | Done (code) | Tests pass in target environment |
+| 4.3 | Foundry reasoning adapter | Live-tested in dev | GPT-5.2 returns valid JSON from the deployed API |
+| 4.4 | Evidence-backed report | Done (local and live) | Findings cite evidence IDs |
+| 4.5 | Tests | Passed (local and mocked inference) | Add AI evaluation coverage and live-model smoke tests |
 | 4.6 | Azure storage/monitor integration | Next | Read-only identity-based data access |
 | 5.1 | Azure DevOps IaC pipeline | Next | Validate, plan, approval, apply |
 | 5.2 | Application pipeline | Next | Test, build, deploy, smoke test |
 | 5.3 | AI evaluation pipeline | Next | Grounding, correctness, policy checks |
 
 ## Immediate next actions
-1. Run `terraform fmt`, `init`, `validate`, `plan` against dev and correct provider/version or regional issues.
-2. Configure secured remote state and Azure DevOps workload identity federation before any team deployment.
-3. Deploy dev foundation; verify identity, RBAC, quotas, Foundry availability and costs.
-4. Provision Foundry project and model deployment, then set endpoint and model settings.
-5. Run the API locally; test `INC-2027-001` with and without Foundry.
-6. Package and deploy the API, configure Entra authentication and private access.
-7. Repeat controlled deployment to production-like environment.
+1. Configure Entra authentication and restrict public access before using non-synthetic data.
+2. Add Azure Storage/Monitor read-only integrations and their authorization tests.
+3. Configure Azure DevOps workload identity federation and CI/CD pipelines before team deployments.
+4. Add AI evaluation coverage and test the remaining demonstration scenarios.
+5. Validate and deploy the production-like environment after dev verification.
 
 ## Decision log
 - Initial MVP is read-only, no remediation execution.
 - Dev and prod are separate Terraform roots; prod means demonstration environment, not actual production readiness.
 - Application uses synthetic JSON fixtures before live telemetry integration.
-- Foundry model and project deployment intentionally not hard-coded because regional availability and quota must be checked.
+- Dev uses pinned `gpt-5.2` version `2025-12-11` with Global Standard capacity 10; the deployment and app identity's inference role were applied successfully in Canada Central.

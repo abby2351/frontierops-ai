@@ -7,23 +7,27 @@ resource "azurerm_service_plan" "this" {
   tags                = var.tags
 }
 resource "azurerm_linux_web_app" "this" {
-  name                = var.name
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  service_plan_id     = azurerm_service_plan.this.id
-  https_only          = true
+  name                                           = var.name
+  resource_group_name                            = var.resource_group_name
+  location                                       = var.location
+  service_plan_id                                = azurerm_service_plan.this.id
+  https_only                                     = true
+  ftp_publish_basic_authentication_enabled       = false
+  webdeploy_publish_basic_authentication_enabled = false
   identity {
     type         = "UserAssigned"
     identity_ids = [var.identity_id]
   }
   site_config {
-    always_on = true
+    always_on        = true
+    app_command_line = "python -m uvicorn src.api.main:app --host 0.0.0.0 --port 8000"
     application_stack {
       python_version = "3.11"
     }
   }
-  app_settings = {
-    SCM_DO_BUILD_DURING_DEPLOYMENT = "true"
-  }
+  app_settings = merge(
+    { SCM_DO_BUILD_DURING_DEPLOYMENT = "true" },
+    var.app_settings
+  )
   tags = var.tags
 }

@@ -1,11 +1,11 @@
 from fastapi import FastAPI, HTTPException
 from src.agents.investigation import load_incident, investigate
 
-app = FastAPI(title='FrontierOps AI', version='0.1.0')
+app = FastAPI(title='FrontierOps AI', version='0.2.0')
 
 @app.get('/health')
 def health():
-    return {'status':'ok'}
+    return {'status':'ok', 'version':app.version}
 
 @app.get('/incidents/{incident_id}')
 def incident(incident_id: str):
