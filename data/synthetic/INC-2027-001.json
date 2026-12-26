@@ -1,0 +1,29 @@
+{
+  "incident_id": "INC-2027-001",
+  "title": "Application performance degradation after deployment",
+  "service": "transaction-api",
+  "severity": "SEV2",
+  "summary": "Latency increased shortly after a deployment. This is synthetic demonstration data.",
+  "evidence": [
+    {
+      "id": "EV-001",
+      "source": "deployment",
+      "observation": "Release 2.4.1 deployed at 10:00 UTC."
+    },
+    {
+      "id": "EV-002",
+      "source": "application_metrics",
+      "observation": "P95 response latency rose from 220 ms to 1150 ms by 10:10 UTC."
+    },
+    {
+      "id": "EV-003",
+      "source": "application_logs",
+      "observation": "Database connection pool wait warnings increased after deployment."
+    },
+    {
+      "id": "EV-004",
+      "source": "infrastructure",
+      "observation": "CPU and memory remained within normal synthetic baseline."
+    }
+  ]
+}

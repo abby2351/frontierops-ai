@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfplan
+*.tfvars
+!.terraform.lock.hcl
