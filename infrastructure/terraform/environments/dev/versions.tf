@@ -1,5 +1,15 @@
 terraform {
   required_version = ">= 1.7.0"
+
+  backend "azurerm" {
+    resource_group_name  = "rg-frontierops-tfstate"
+    storage_account_name = "stfrontieropstf366178"
+    container_name       = "tfstate"
+    key                  = "frontierops/dev/terraform.tfstate"
+
+    use_azuread_auth = true
+    use_cli          = true
+  }
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
@@ -13,7 +23,8 @@ terraform {
 }
 provider "azurerm" {
   features {}
-  subscription_id = var.subscription_id
+  subscription_id     = var.subscription_id
+  storage_use_azuread = true
 }
 provider "azapi" {
   subscription_id = var.subscription_id
