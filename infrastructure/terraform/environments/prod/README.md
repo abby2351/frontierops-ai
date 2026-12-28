@@ -1,9 +1,12 @@
 # Production-like Terraform environment
 
 This root uses a separate Azure Storage backend from development. Its backend
-configuration is in `versions.tf`; the current production state was verified
-empty. The development infrastructure pipeline remains scoped to
-`environments/dev`.
+configuration is in `versions.tf`; the existing production resource group was
+imported into this state. A production apply was attempted and failed while
+creating the workload role assignments, so resources may already be partially
+provisioned. Always generate and review a fresh plan against the current
+production state before applying. The development infrastructure pipeline
+remains scoped to `environments/dev`.
 
 The root requires these inputs:
 
@@ -35,4 +38,18 @@ and AI Search; Storage uses OAuth/RBAC settings, and Key Vault uses RBAC.
 
 Before restricting public access, design and validate the App Service VNet
 integration, private endpoints, private DNS zones, and required service
-connectivity. No production Terraform plan or apply has been run.
+connectivity.
+
+## Pipeline RBAC
+
+The production pipeline service principal needs `Contributor` on the
+production resource group and `Storage Blob Data Contributor` on only the
+production Terraform state container. Creating the workload's two role
+assignments also requires `Role Based Access Control Administrator` at the
+Storage account and Foundry account scopes. Use Azure role-assignment
+conditions to restrict those grants to the production workload managed
+identity and only the `Storage Blob Data Reader` and `Cognitive Services
+OpenAI User` roles; do not grant role-assignment permissions at subscription
+scope. Terraform explicitly sends `principal_type = "ServicePrincipal"` for
+both assignments so the constrained authorization condition can match the
+request.

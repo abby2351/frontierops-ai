@@ -86,6 +86,7 @@ resource "azurerm_role_assignment" "storage_reader" {
   scope                            = module.storage.id
   role_definition_name             = "Storage Blob Data Reader"
   principal_id                     = module.identity.principal_id
+  principal_type                   = "ServicePrincipal"
   skip_service_principal_aad_check = true
 }
 
@@ -93,5 +94,6 @@ resource "azurerm_role_assignment" "foundry_inference" {
   scope                            = module.foundry.id
   role_definition_name             = "Cognitive Services OpenAI User"
   principal_id                     = module.identity.principal_id
+  principal_type                   = "ServicePrincipal"
   skip_service_principal_aad_check = true
 }

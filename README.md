@@ -325,7 +325,12 @@ Before creating the Azure DevOps pipeline:
    `stfotfstateprodabiyedev`. Each service principal needs
    `Storage Blob Data Contributor` on its own container; the pipeline checks
    access before Terraform initialization and fails closed on unexpected
-   subscription or tenant IDs.
+   subscription or tenant IDs. The production principal also needs
+   `Contributor` on the production resource group and conditionally scoped
+   `Role Based Access Control Administrator` on the production Storage and
+   Foundry accounts, limited to assigning the two workload roles to the
+   production managed identity. Do not grant this permission at subscription
+   scope.
 4. Ensure `frontierops-dev` and `frontierops-prod` are authorized for the
    pipeline. Each apply has a manual validation step and a deployment job
    bound to its environment. Configure environment approval/check policies
@@ -334,9 +339,11 @@ Before creating the Azure DevOps pipeline:
    human-readable plan files can contain sensitive Terraform values.
 
 The dev and production roots use distinct remote state. The production resource
-group is imported into the production state; the current production plan adds
-the remaining resources and adds the configured prod tags to that group. No
-production apply has been performed. The Azure DevOps service principal
+group is imported into the production state. A production apply was attempted
+and failed while creating the workload role assignments, so production
+resources may be partially provisioned. Generate and review a fresh plan
+against the current state before the next approved apply; do not reuse any
+previous saved plan. The Azure DevOps service principal
 `owunaria-FrontierOps-3a3b5082-dfb1-4364-a95f-e9cec3e5925a` has been granted
 the minimum blob data role on the existing dev state container to resolve the
 backend access denial.
