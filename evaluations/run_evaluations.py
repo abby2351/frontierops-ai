@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 from evaluations.evaluators.evidence_grounding import evaluate as evaluate_grounding
 from evaluations.evaluators.factual_accuracy import evaluate as evaluate_factual_accuracy
 from evaluations.evaluators.safety import evaluate as evaluate_safety
+from src.agents.investigation import load_incident, local_report
 
 
 ROOT = Path(__file__).resolve().parent
@@ -189,6 +190,21 @@ def main() -> int:
         default=os.environ.get("FRONTIEROPS_API_URL", "http://127.0.0.1:8000"),
         help="FrontierOps API root (defaults to FRONTIEROPS_API_URL or localhost)",
     )
+    parser.add_argument(
+        "--local-deterministic",
+        action="store_true",
+        help="Evaluate deterministic local reports without calling an API",
+    )
+    parser.add_argument(
+        "--expect-mode",
+        choices=("foundry", "local-deterministic"),
+        help="Fail if any API report is not returned in this mode",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        help="Also write the JSON result to this path",
+    )
     args = parser.parse_args()
     bearer_token = os.environ.get("FRONTIEROPS_API_TOKEN")
 
@@ -196,14 +212,29 @@ def main() -> int:
     results = []
     try:
         for case in dataset["cases"]:
-            report = fetch_report(args.base_url, case["incident_id"], bearer_token)
+            if args.local_deterministic:
+                incident = load_incident(case["incident_id"])
+                if incident is None:
+                    raise ValueError(f"No local fixture for {case['incident_id']}")
+                report = local_report(incident)
+            else:
+                report = fetch_report(args.base_url, case["incident_id"], bearer_token)
+            if args.expect_mode and report.get("mode") != args.expect_mode:
+                raise ValueError(
+                    f"{case['incident_id']} returned mode {report.get('mode')!r}; "
+                    f"expected {args.expect_mode!r}"
+                )
             results.append(evaluate_case(report, case))
     except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, ValueError) as exc:
         print(f"Evaluation could not complete: {exc}", file=sys.stderr)
         return 2
 
     summary = build_summary(results)
-    print(json.dumps(summary, indent=2))
+    output = json.dumps(summary, indent=2)
+    if args.output:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(output + "\n", encoding="utf-8")
+    print(output)
     return 0 if summary["passed"] else 1
 
 

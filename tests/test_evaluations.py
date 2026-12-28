@@ -2,7 +2,7 @@ import copy
 import json
 from pathlib import Path
 
-from evaluations.run_evaluations import build_summary, evaluate_case, fetch_report
+from evaluations.run_evaluations import build_summary, evaluate_case, fetch_report, main
 from evaluations.evaluators.factual_accuracy import evaluate as evaluate_factual_accuracy
 from src.agents.investigation import load_incident, local_report
 
@@ -62,6 +62,26 @@ def test_evaluation_client_sends_optional_bearer_token(monkeypatch):
     assert report["incident_id"] == "INC-2027-001"
     assert requests[0][0].get_header("Authorization") == "Bearer test-access-token"
     assert requests[0][1] == 120
+
+
+def test_local_evaluation_cli_writes_machine_readable_results(monkeypatch, tmp_path):
+    output_path = tmp_path / "evaluation-results" / "deterministic.json"
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "run_evaluations",
+            "--local-deterministic",
+            "--expect-mode",
+            "local-deterministic",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    assert main() == 0
+    result = json.loads(output_path.read_text(encoding="utf-8"))
+    assert result["passed"] is True
+    assert result["cases"][0]["mode"] == "local-deterministic"
 
 
 def test_local_incident_report_meets_initial_evaluation_thresholds():

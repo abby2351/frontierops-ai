@@ -144,6 +144,7 @@ frontierops-ai/
 │   └── synthetic/        # Synthetic incident datasets
 ├── evaluations/          # AI response quality evaluators and datasets
 ├── pipelines/            # Azure DevOps pipelines
+├── scripts/              # Deployment and API smoke-test utilities
 └── tests/                # Automated tests
 
 ## Demonstration Scenarios
@@ -202,15 +203,15 @@ The following are initial targets, not achieved results.
 - Live-model evaluation in CI, specialized agents, and additional tool integrations still next
 
 ### Phase 5: DevSecOps
-- Automated testing
-- Security scanning
-- Deployment pipelines
+- Application CI/CD YAML validates dependencies, tests, deterministic AI
+  evaluations, packages, and defines guarded dev deployment and smoke/live
+  evaluation gates; Azure DevOps registration is still required
+- Infrastructure pipeline and security scanning
 - Release approvals
 
 ### Phase 6: Governance
 - Application Insights request and inference traces deployed and verified in dev
-- Authentication (next)
-- Authorization
+- Microsoft Entra delegated authentication and authorization deployed in dev
 - Audit logging
 - Monitoring enhancements
 - Threat modeling
@@ -252,6 +253,40 @@ Run the same suite against the live Foundry-backed API before treating these
 results as evidence of live-model quality. Factuality and safety checks use
 dataset-specific text rules; they are regression checks, not a substitute for
 human review or semantic verification.
+
+## Azure DevOps application pipeline
+
+The application pipeline is defined in
+[`pipelines/azure-pipelines-app.yml`](pipelines/azure-pipelines-app.yml). It
+tests pull requests and `main`, runs deterministic evaluations, and packages
+the app with its production dependencies in App Service's
+`.python_packages/lib/site-packages` layout. Successful `main` builds can
+deploy to the existing `app-fo-dev-abiyedev` App Service, verify anonymous
+requests are denied and authenticated requests succeed, then run/publish live
+Foundry evaluation results. The deployment uses zip deploy and leaves
+Terraform-managed App Service settings untouched.
+
+Before queueing it in Azure DevOps:
+
+1. Create a pipeline using `pipelines/azure-pipelines-app.yml`.
+2. Provide an Azure Resource Manager service connection named
+   `FrontierOps-Dev-ARM` (or update `azureServiceConnection` in the YAML) with
+   deployment rights scoped to the dev resource group.
+3. Create/authorize the `frontierops-dev` environment and configure any desired
+   deployment approvals/checks.
+4. Add `FRONTIEROPS_API_TOKEN` as a secret pipeline variable containing a
+   delegated token for the API's `access_as_user` scope. The token must have
+   valid user/admin consent and remain unexpired through pre-deploy smoke,
+   post-deploy smoke, and live evaluation.
+
+The pre-deploy authenticated smoke check intentionally blocks rollout if the
+secret is missing/expired or the current deployment is unhealthy. A static
+delegated token expires and is not a sustainable unattended credential; use a
+supported application-permission/client-credentials design (with corresponding
+API authorization support) or another approved fresh-token acquisition flow
+before relying on scheduled unattended live evaluations.
+Pipeline YAML being present does not mean the pipeline, service connection, or
+secret has been configured or run.
 
 ## Microsoft Entra API authentication
 

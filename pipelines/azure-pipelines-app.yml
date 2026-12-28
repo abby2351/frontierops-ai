@@ -1,0 +1,181 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - src/**
+      - data/**
+      - evaluations/**
+      - tests/**
+      - scripts/**
+      - requirements.txt
+      - requirements-dev.txt
+      - pipelines/azure-pipelines-app.yml
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - src/**
+      - data/**
+      - evaluations/**
+      - tests/**
+      - scripts/**
+      - requirements.txt
+      - requirements-dev.txt
+      - pipelines/azure-pipelines-app.yml
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  pythonVersion: "3.11"
+  azureServiceConnection: "FrontierOps-Dev-ARM"
+  azureWebAppName: "app-fo-dev-abiyedev"
+  apiBaseUrl: "https://app-fo-dev-abiyedev.azurewebsites.net"
+
+stages:
+  - stage: Validate
+    displayName: Validate, test, evaluate, and package
+    jobs:
+      - job: TestAndPackage
+        displayName: Python checks and application package
+        steps:
+          - task: UsePythonVersion@0
+            displayName: Select Python $(pythonVersion)
+            inputs:
+              versionSpec: "$(pythonVersion)"
+
+          - script: |
+              python -m pip install --upgrade pip
+              python -m pip install -r requirements-dev.txt
+              python -m pip check
+            displayName: Install and validate Python dependencies
+
+          - script: |
+              mkdir -p "$(Common.TestResultsDirectory)"
+              python -m pytest tests \
+                --junitxml="$(Common.TestResultsDirectory)/pytest.xml"
+            displayName: Run all automated tests
+
+          - task: PublishTestResults@2
+            displayName: Publish pytest results
+            condition: always()
+            inputs:
+              testResultsFormat: JUnit
+              testResultsFiles: "$(Common.TestResultsDirectory)/pytest.xml"
+              failTaskOnFailedTests: true
+              testRunTitle: "FrontierOps AI pytest"
+
+          - script: |
+              python -m evaluations.run_evaluations \
+                --local-deterministic \
+                --output "$(Build.ArtifactStagingDirectory)/evaluation-results/deterministic.json"
+            displayName: Run deterministic AI evaluations
+
+          - task: CopyFiles@2
+            displayName: Stage deployable application files
+            inputs:
+              SourceFolder: "$(Build.SourcesDirectory)"
+              Contents: |
+                src/**
+                data/**
+                requirements.txt
+                !**/__pycache__/**
+                !**/*.pyc
+                !**/.gitkeep
+              TargetFolder: "$(Build.BinariesDirectory)/package"
+              CleanTargetFolder: true
+
+          - script: |
+              python -m pip install \
+                --target "$(Build.BinariesDirectory)/package/.python_packages/lib/site-packages" \
+                -r requirements.txt
+            displayName: Bundle production dependencies for App Service
+
+          - script: |
+              mkdir -p "$(Build.ArtifactStagingDirectory)/application"
+            displayName: Prepare package output directory
+
+          - task: ArchiveFiles@2
+            displayName: Create App Service zip package
+            inputs:
+              rootFolderOrFile: "$(Build.BinariesDirectory)/package"
+              includeRootFolder: false
+              archiveType: zip
+              archiveFile: "$(Build.ArtifactStagingDirectory)/application/frontierops-api.zip"
+              replaceExistingArchive: true
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish application package and deterministic evaluation
+            inputs:
+              targetPath: "$(Build.ArtifactStagingDirectory)"
+              artifact: "frontierops-application"
+
+  - stage: DeployDev
+    displayName: Deploy and verify dev
+    dependsOn: Validate
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - deployment: DeployFrontierOpsDev
+        displayName: Deploy FrontierOps API to dev App Service
+        environment: "frontierops-dev"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - download: current
+                  artifact: "frontierops-application"
+
+                - script: |
+                    mkdir -p "$(Build.ArtifactStagingDirectory)/live-evaluation"
+                  displayName: Prepare live evaluation artifact directory
+
+                - task: UsePythonVersion@0
+                  displayName: Select Python for smoke and live evaluation
+                  inputs:
+                    versionSpec: "$(pythonVersion)"
+
+                - script: |
+                    python scripts/smoke_test_api.py --pre-deploy
+                  displayName: Verify current deployment and delegated token before rollout
+                  env:
+                    FRONTIEROPS_API_URL: "$(apiBaseUrl)"
+                    FRONTIEROPS_API_TOKEN: "$(FRONTIEROPS_API_TOKEN)"
+
+                - task: AzureWebApp@1
+                  displayName: Deploy API package
+                  inputs:
+                    azureSubscription: "$(azureServiceConnection)"
+                    appType: webAppLinux
+                    appName: "$(azureWebAppName)"
+                    package: "$(Pipeline.Workspace)/frontierops-application/application/frontierops-api.zip"
+                    deploymentMethod: zipDeploy
+
+                - script: |
+                    python scripts/smoke_test_api.py
+                  displayName: Verify Entra protection and authenticated API access
+                  env:
+                    FRONTIEROPS_API_URL: "$(apiBaseUrl)"
+                    FRONTIEROPS_API_TOKEN: "$(FRONTIEROPS_API_TOKEN)"
+                - script: |
+                    python -m pip install -r requirements.txt
+                    python -m evaluations.run_evaluations \
+                      --base-url "$(apiBaseUrl)" \
+                      --expect-mode foundry \
+                      --output "$(Build.ArtifactStagingDirectory)/live-evaluation/results.json"
+                  displayName: Run live Foundry evaluations
+                  env:
+                    FRONTIEROPS_API_TOKEN: "$(FRONTIEROPS_API_TOKEN)"
+
+                - task: PublishPipelineArtifact@1
+                  displayName: Publish live evaluation results
+                  condition: always()
+                  inputs:
+                    targetPath: "$(Build.ArtifactStagingDirectory)/live-evaluation"
+                    artifact: "frontierops-live-evaluation"
