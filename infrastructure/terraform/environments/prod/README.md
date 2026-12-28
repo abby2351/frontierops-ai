@@ -1,0 +1,38 @@
+# Production-like Terraform environment
+
+This root uses a separate Azure Storage backend from development. Its backend
+configuration is in `versions.tf`; the current production state was verified
+empty. The development infrastructure pipeline remains scoped to
+`environments/dev`.
+
+The root requires these inputs:
+
+| Variable | Value or source |
+|---|---|
+| `subscription_id` | `f1f2c46e-1d94-4e5b-8bb3-aa9f5b7ef140` |
+| `entra_tenant_id` | `f6926eb5-201a-479b-b200-f243c4e8420f` |
+| `entra_api_audience` | Client ID for the `FrontierOps AI API Prod` app registration |
+| `suffix` | Globally unique lowercase letters/numbers, 4-8 characters |
+
+Supply IDs through Terraform variables or `TF_VAR_` environment variables;
+they are identifiers, not credentials. The app registration exposes the
+delegated `access_as_user` scope. The API validates the tenant, client-ID
+audience, and scope. No client secret is needed by the API or test client.
+
+The production-like API is wired to its own Application Insights connection
+string and uses service name `frontierops-ai-api-prod`. The Foundry model
+deployment is named `gpt-5.2-prod`.
+
+## Networking posture
+
+Public network access is explicitly enabled for the App Service, Foundry,
+Azure AI Search, Storage, and Key Vault. Storage and Key Vault network ACL
+default actions are explicitly `Allow`, preserving reachability while private
+endpoints, VNet integration, routing, and DNS are not yet configured. This is
+not a production-hardened network boundary: the services remain reachable
+through their public endpoints. Local authentication is disabled for Foundry
+and AI Search; Storage uses OAuth/RBAC settings, and Key Vault uses RBAC.
+
+Before restricting public access, design and validate the App Service VNet
+integration, private endpoints, private DNS zones, and required service
+connectivity. No production Terraform plan or apply has been run.

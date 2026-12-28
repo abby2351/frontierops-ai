@@ -8,3 +8,8 @@ variable "app_settings" {
   type        = map(string)
   default     = {}
 }
+variable "public_network_access_enabled" {
+  description = "Whether the web app accepts traffic from public networks"
+  type        = bool
+  default     = true
+}

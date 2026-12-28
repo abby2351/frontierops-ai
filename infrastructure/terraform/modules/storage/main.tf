@@ -9,7 +9,15 @@ resource "azurerm_storage_account" "this" {
   shared_access_key_enabled       = false
   default_to_oauth_authentication = true
   local_user_enabled              = false
-  tags                            = var.tags
+  public_network_access_enabled   = var.public_network_access_enabled
+  dynamic "network_rules" {
+    for_each = var.network_default_action == null ? [] : [var.network_default_action]
+    content {
+      default_action = network_rules.value
+      bypass         = ["AzureServices"]
+    }
+  }
+  tags = var.tags
 }
 resource "azurerm_storage_container" "incidents" {
   name                  = "incidents"

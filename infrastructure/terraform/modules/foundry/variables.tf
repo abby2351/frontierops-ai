@@ -2,6 +2,11 @@ variable "name" { type = string }
 variable "location" { type = string }
 variable "tags" { type = map(string) }
 variable "resource_group_id" { type = string }
+variable "public_network_access_enabled" {
+  description = "Whether the Foundry account accepts traffic from public networks"
+  type        = bool
+  default     = true
+}
 variable "project_name" {
   description = "Name of the Microsoft Foundry project"
   type        = string

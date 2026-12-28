@@ -13,7 +13,7 @@ resource "azapi_resource" "account" {
       allowProjectManagement = true
       customSubDomainName    = var.name
       disableLocalAuth       = true
-      publicNetworkAccess    = "Enabled"
+      publicNetworkAccess    = var.public_network_access_enabled ? "Enabled" : "Disabled"
     }
   }
   tags = var.tags

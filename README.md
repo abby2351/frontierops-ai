@@ -326,10 +326,11 @@ Before creating the Azure DevOps pipeline:
 5. Restrict pipeline artifact/read permissions and retention. The saved plan
    and human-readable plan can contain sensitive Terraform values.
 
-The pipeline intentionally does not apply the production-like root. That root
-does not currently declare a remote backend; only the existing dev state is
-configured and targeted. No Terraform apply or Azure resource changes have
-been performed by adding this pipeline. The Azure DevOps service principal
+The pipeline intentionally does not apply the production-like root. The prod
+root has a separate remote backend and its state was verified empty; the
+pipeline continues to target only the dev root. No Terraform apply or Azure
+resource changes have been performed by adding this pipeline. The Azure DevOps
+service principal
 `owunaria-FrontierOps-3a3b5082-dfb1-4364-a95f-e9cec3e5925a` has been granted
 the minimum blob data role on the existing dev state container to resolve the
 backend access denial.
