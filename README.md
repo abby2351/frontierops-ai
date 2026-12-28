@@ -293,44 +293,50 @@ status alone is not a substitute for checking the report metrics.
 ## Azure DevOps Terraform infrastructure pipeline
 
 The infrastructure pipeline is defined in
-[`pipelines/azure-pipelines-infra.yml`](pipelines/azure-pipelines-infra.yml) and
-reuses the existing dev Terraform root, Azure Storage backend, Azure Resource
-Manager service connection, and `frontierops-dev` environment. Pull requests
-run formatting, validation, and Checkov scans without Azure credentials.
-Successful `main` runs plan against the existing dev remote state, block any
-resource deletion/replacement, publish a reviewable saved plan, require human
-approval, apply that exact plan, and verify the existing dev resource group and
-App Service. Checkov reports the full Terraform scan and blocks changes that
-fail the explicitly selected HTTPS/TLS, private blob access, managed identity,
-and Key Vault recovery controls; its current local checks do not provide
-severity metadata for a reliable severity-only gate. The current full scan
-reports 27 findings while the 13 selected blocking controls pass; triage the
-advisory findings before production-like deployment.
+[`pipelines/azure-pipelines-infra.yml`](pipelines/azure-pipelines-infra.yml).
+Pull requests run formatting, validation, and Checkov scans without Azure
+credentials. Successful `main` runs create separate dev and production plan
+stages, each bound to its own Terraform root, remote state, service connection,
+and artifact. Both plans block resource deletion/replacement and require
+human review before their respective apply stages. The production plan stage
+runs independently of the dev apply stage, so a failed dev deployment does not
+hide production planning. Production apply also targets the
+`frontierops-prod` Azure DevOps environment and verifies the production
+resource group and App Service afterward. Immediately before apply, the
+pipeline refreshes state and creates a current plan. It applies that plan only
+when its human-readable changes match the approved artifact; if state already
+matches, it skips apply, and if changes differ, it stops for a new plan review.
+This avoids applying stale plans or unreviewed changes. Checkov reports the
+full Terraform scan and blocks changes that fail the explicitly selected
+HTTPS/TLS, private blob access, managed identity, and Key Vault recovery
+controls; its current local checks do not provide severity metadata for a
+reliable severity-only gate. The current full scan reports 27 findings while
+the 13 selected blocking controls pass; triage the advisory findings before
+production-like deployment.
 
 Before creating the Azure DevOps pipeline:
 
 1. Install the Microsoft DevLabs Terraform task extension so
    `TerraformInstaller@1` is available.
 2. Create a pipeline using `pipelines/azure-pipelines-infra.yml`.
-3. Authorize the existing `FrontierOps-Dev-ARM` service connection. It needs
-   the necessary dev resource permissions. Its service principal needs
-   `Storage Blob Data Contributor` on the existing `tfstate` blob container in
-   `stfrontieropstf366178`; management-plane `Contributor` on the dev resource
-   group alone does not grant blob data access. The pipeline checks state
-   container access before Terraform initialization and fails with a targeted
-   message if the role is missing. It also fails closed unless the service
-   connection selects the existing dev subscription.
-4. Ensure the `frontierops-dev` environment and pipeline approvers are
-   authorized. The YAML includes an explicit manual validation step; configure
-   the environment's approvals/checks as an additional control if desired.
-5. Restrict pipeline artifact/read permissions and retention. The saved plan
-   and human-readable plan can contain sensitive Terraform values.
+3. Authorize `FrontierOps-Dev-ARM` and `FrontierOps-Prod-ARM` only for this
+   pipeline. Dev uses the existing `tfstate` container in
+   `stfrontieropstf366178`; prod uses the isolated `tfstate` container in
+   `stfotfstateprodabiyedev`. Each service principal needs
+   `Storage Blob Data Contributor` on its own container; the pipeline checks
+   access before Terraform initialization and fails closed on unexpected
+   subscription or tenant IDs.
+4. Ensure `frontierops-dev` and `frontierops-prod` are authorized for the
+   pipeline. Each apply has a manual validation step and a deployment job
+   bound to its environment. Configure environment approval/check policies
+   with the intended independent approvers before production apply.
+5. Restrict pipeline artifact/read permissions and retention. Saved plans and
+   human-readable plan files can contain sensitive Terraform values.
 
-The pipeline intentionally does not apply the production-like root. The prod
-root has a separate remote backend and its state was verified empty; the
-pipeline continues to target only the dev root. No Terraform apply or Azure
-resource changes have been performed by adding this pipeline. The Azure DevOps
-service principal
+The dev and production roots use distinct remote state. The production resource
+group is imported into the production state; the current production plan adds
+the remaining resources and adds the configured prod tags to that group. No
+production apply has been performed. The Azure DevOps service principal
 `owunaria-FrontierOps-3a3b5082-dfb1-4364-a95f-e9cec3e5925a` has been granted
 the minimum blob data role on the existing dev state container to resolve the
 backend access denial.

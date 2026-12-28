@@ -9,6 +9,14 @@ parameters:
     type: string
   - name: apiAudience
     type: string
+  - name: environmentName
+    type: string
+  - name: stateStorageAccount
+    type: string
+  - name: stateContainerName
+    type: string
+  - name: tenantId
+    type: string
 
 steps:
   - task: TerraformInstaller@1
@@ -30,18 +38,23 @@ steps:
           exit 1
         fi
         export TF_VAR_subscription_id="$subscription_id"
-        export TF_VAR_entra_tenant_id="$(az account show --query tenantId --output tsv)"
-        plan_dir="$(Build.ArtifactStagingDirectory)/terraform-dev-plan"
-        plan_file="${plan_dir}/dev.tfplan"
+        tenant_id="$(az account show --query tenantId --output tsv)"
+        if [[ "$tenant_id" != "$EXPECTED_TENANT_ID" ]]; then
+          echo "Service connection targets an unexpected Microsoft Entra tenant." >&2
+          exit 1
+        fi
+        export TF_VAR_entra_tenant_id="$tenant_id"
+        plan_dir="$(Build.ArtifactStagingDirectory)/terraform-${ENVIRONMENT_NAME}-plan"
+        plan_file="${plan_dir}/${ENVIRONMENT_NAME}.tfplan"
         mkdir -p "$plan_dir"
 
         if ! az storage blob list \
-          --account-name stfrontieropstf366178 \
-          --container-name tfstate \
+          --account-name "$STATE_STORAGE_ACCOUNT" \
+          --container-name "$STATE_CONTAINER_NAME" \
           --auth-mode login \
           --num-results 1 \
           --output none; then
-          echo "The service connection cannot access the Terraform state container. Assign Storage Blob Data Contributor at the tfstate container scope." >&2
+          echo "The service connection cannot access the Terraform state container. Assign Storage Blob Data Contributor at the state-container scope." >&2
           exit 1
         fi
 
@@ -54,9 +67,14 @@ steps:
         terraform -chdir="$TF_ROOT" show -json "$plan_file" \
           | python3 "$(Build.SourcesDirectory)/scripts/check_terraform_plan.py"
         terraform -chdir="$TF_ROOT" show -no-color "$plan_file" \
-          > "${plan_dir}/dev-plan.txt"
+          > "${plan_dir}/${ENVIRONMENT_NAME}-plan.txt"
     env:
       TF_ROOT: "$(Build.SourcesDirectory)/${{ parameters.environmentDirectory }}"
       EXPECTED_SUBSCRIPTION_ID: "${{ parameters.expectedSubscriptionId }}"
+      EXPECTED_TENANT_ID: "${{ parameters.tenantId }}"
       TF_VAR_suffix: "${{ parameters.suffix }}"
       TF_VAR_entra_api_audience: "${{ parameters.apiAudience }}"
+      TF_VAR_entra_tenant_id: "${{ parameters.tenantId }}"
+      ENVIRONMENT_NAME: "${{ parameters.environmentName }}"
+      STATE_STORAGE_ACCOUNT: "${{ parameters.stateStorageAccount }}"
+      STATE_CONTAINER_NAME: "${{ parameters.stateContainerName }}"

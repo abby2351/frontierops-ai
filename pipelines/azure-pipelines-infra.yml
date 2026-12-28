@@ -28,11 +28,17 @@ pool:
 variables:
   terraformVersion: "1.11.4"
   azureServiceConnection: "FrontierOps-Dev-ARM"
+  prodAzureServiceConnection: "FrontierOps-Prod-ARM"
   expectedAzureSubscriptionId: "f1f2c46e-1d94-4e5b-8bb3-aa9f5b7ef140"
+  expectedEntraTenantId: "f6926eb5-201a-479b-b200-f243c4e8420f"
   terraformDevSuffix: "abiyedev"
   entraApiAudience: "df8b6c1c-1210-4832-9914-1d048050b041"
+  terraformProdSuffix: "abiyedev"
+  prodEntraApiAudience: "eaad0737-ed90-456d-81b2-6c6d3774dbbb"
   devResourceGroup: "rg-fo-dev-abiyedev"
   devWebAppName: "app-fo-dev-abiyedev"
+  prodResourceGroup: "rg-fo-prod-abiyedev"
+  prodWebAppName: "app-fo-prod-abiyedev"
 
 stages:
   - stage: Validate
@@ -94,8 +100,12 @@ stages:
               environmentDirectory: infrastructure/terraform/environments/dev
               serviceConnection: "$(azureServiceConnection)"
               expectedSubscriptionId: "$(expectedAzureSubscriptionId)"
+              tenantId: "$(expectedEntraTenantId)"
               suffix: "$(terraformDevSuffix)"
               apiAudience: "$(entraApiAudience)"
+              environmentName: "dev"
+              stateStorageAccount: "stfrontieropstf366178"
+              stateContainerName: "tfstate"
 
           - task: PublishPipelineArtifact@1
             displayName: Publish binary and reviewable Terraform plan
@@ -139,8 +149,120 @@ stages:
                     environmentDirectory: infrastructure/terraform/environments/dev
                     serviceConnection: "$(azureServiceConnection)"
                     expectedSubscriptionId: "$(expectedAzureSubscriptionId)"
+                    tenantId: "$(expectedEntraTenantId)"
                     suffix: "$(terraformDevSuffix)"
                     apiAudience: "$(entraApiAudience)"
+                    environmentName: "dev"
+                    artifactName: "frontierops-dev-terraform-plan"
+                    stateStorageAccount: "stfrontieropstf366178"
+                    stateContainerName: "tfstate"
+
+  - stage: PlanProd
+    displayName: Plan production infrastructure
+    dependsOn: Validate
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - job: PlanProdInfrastructure
+        displayName: Plan using isolated production remote state
+        steps:
+          - checkout: self
+          - template: templates/terraform-plan.yml
+            parameters:
+              environmentDirectory: infrastructure/terraform/environments/prod
+              serviceConnection: "$(prodAzureServiceConnection)"
+              expectedSubscriptionId: "$(expectedAzureSubscriptionId)"
+              tenantId: "$(expectedEntraTenantId)"
+              suffix: "$(terraformProdSuffix)"
+              apiAudience: "$(prodEntraApiAudience)"
+              environmentName: "prod"
+              stateStorageAccount: "stfotfstateprodabiyedev"
+              stateContainerName: "tfstate"
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish production plan for review
+            inputs:
+              targetPath: "$(Build.ArtifactStagingDirectory)/terraform-prod-plan"
+              artifact: "frontierops-prod-terraform-plan"
+
+  - stage: ApplyProd
+    displayName: Approve and apply production plan
+    dependsOn: PlanProd
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - job: ReviewProdPlan
+        displayName: Require human approval for the production plan
+        pool: server
+        timeoutInMinutes: 1440
+        steps:
+          - task: ManualValidation@0
+            timeoutInMinutes: 1440
+            inputs:
+              notifyUsers: ""
+              instructions: >-
+                Review the frontierops-prod-terraform-plan artifact, especially
+                prod-plan.txt. Confirm the imported resource group is updated
+                only to add the intended prod tags, all other changes are
+                expected, and no resources are deleted or replaced. Review
+                estimated service costs before approving. The artifact can
+                contain sensitive Terraform values and must not be shared
+                outside authorized project users.
+              onTimeout: reject
+
+      - deployment: ApplyProdInfrastructure
+        displayName: Apply the approved production plan
+        dependsOn: ReviewProdPlan
+        environment: "frontierops-prod"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: templates/terraform-apply.yml
+                  parameters:
+                    environmentDirectory: infrastructure/terraform/environments/prod
+                    serviceConnection: "$(prodAzureServiceConnection)"
+                    expectedSubscriptionId: "$(expectedAzureSubscriptionId)"
+                    tenantId: "$(expectedEntraTenantId)"
+                    suffix: "$(terraformProdSuffix)"
+                    apiAudience: "$(prodEntraApiAudience)"
+                    environmentName: "prod"
+                    artifactName: "frontierops-prod-terraform-plan"
+                    stateStorageAccount: "stfotfstateprodabiyedev"
+                    stateContainerName: "tfstate"
+
+  - stage: VerifyProd
+    displayName: Verify production infrastructure
+    dependsOn: ApplyProd
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - job: VerifyProdResources
+        displayName: Confirm the production resource group and App Service
+        steps:
+          - task: AzureCLI@2
+            displayName: Verify production resource group and web app are running
+            inputs:
+              azureSubscription: "$(prodAzureServiceConnection)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                subscription_id="$(az account show --query id --output tsv)"
+                if [[ "$subscription_id" != "$(expectedAzureSubscriptionId)" ]]; then
+                  echo "Production service connection targets an unexpected Azure subscription." >&2
+                  exit 1
+                fi
+                group_state="$(az group show \
+                  --name "$(prodResourceGroup)" \
+                  --query properties.provisioningState \
+                  --output tsv)"
+                app_state="$(az webapp show \
+                  --resource-group "$(prodResourceGroup)" \
+                  --name "$(prodWebAppName)" \
+                  --query state \
+                  --output tsv)"
+                test "$group_state" = "Succeeded"
+                test "$app_state" = "Running"
+                echo "Verified production resource group and App Service."
 
   - stage: VerifyDev
     displayName: Verify deployed dev infrastructure
