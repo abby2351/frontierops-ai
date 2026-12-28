@@ -2,7 +2,7 @@ import copy
 import json
 from pathlib import Path
 
-from evaluations.run_evaluations import build_summary, evaluate_case
+from evaluations.run_evaluations import build_summary, evaluate_case, fetch_report
 from evaluations.evaluators.factual_accuracy import evaluate as evaluate_factual_accuracy
 from src.agents.investigation import load_incident, local_report
 
@@ -32,6 +32,36 @@ def _factual_result(statement, evidence_ids=None):
         },
         _case(),
     )
+
+
+def test_evaluation_client_sends_optional_bearer_token(monkeypatch):
+    class _Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            del _args
+
+        def read(self):
+            return b'{"incident_id":"INC-2027-001"}'
+
+    requests = []
+
+    def fake_urlopen(request, timeout):
+        requests.append((request, timeout))
+        return _Response()
+
+    monkeypatch.setattr("evaluations.run_evaluations.urlopen", fake_urlopen)
+
+    report = fetch_report(
+        "https://api.example.test",
+        "INC-2027-001",
+        "test-access-token",
+    )
+
+    assert report["incident_id"] == "INC-2027-001"
+    assert requests[0][0].get_header("Authorization") == "Bearer test-access-token"
+    assert requests[0][1] == 120
 
 
 def test_local_incident_report_meets_initial_evaluation_thresholds():

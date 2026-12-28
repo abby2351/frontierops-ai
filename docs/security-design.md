@@ -16,6 +16,8 @@ This document describes security controls for the proposed FrontierOps AI portfo
 
 For a deployed enterprise experience, use Microsoft Entra ID to authenticate users and validate tokens at the API boundary. Validate issuer, audience, signature, expiration, and required claims using supported libraries and configuration. Do not accept caller identity from a request body or trust an unvalidated header.
 
+The dev FastAPI currently validates Microsoft Entra v2 delegated access tokens on all routes. It checks RS256 signatures against tenant OpenID signing keys, issuer, audience, tenant ID, expiration, and the `access_as_user` scope. Anonymous requests are denied. This authenticates a caller but does not yet implement incident- or role-based authorization; the current fixture is synthetic and per-user data authorization remains a follow-up before connecting real sources.
+
 Use managed identities for Azure service-to-service access where supported. Keep developer credentials separate from deployed identities. Store any unavoidable secrets in an approved secret-management service such as Azure Key Vault, restrict access, rotate them, and never commit them to source control, images, logs, or prompts.
 
 Local development may use a documented test identity or local-only mode. It must be explicit, isolated, and disabled for deployed environments.
@@ -88,7 +90,7 @@ Monitor authentication/authorization failures, unusual query patterns, dependenc
 Before a controlled demonstration, verify that:
 
 1. No secrets or real customer data are present in source, fixtures, logs, or test outputs.
-2. Authentication and authorization behavior is explicit for the deployment; test-only bypasses cannot be enabled in the target environment.
+2. Authentication is enforced and tested for the dev API; delegated-client consent and incident-/role-based authorization must be verified before connecting non-synthetic data. Test-only bypasses cannot be enabled in the target environment.
 3. Positive and negative tests cover incident scoping, direct API access, and attempts to bypass authorization through model instructions.
 4. Service identities and network paths have documented, minimal permissions.
 5. Model input/output handling, evidence references, and prompt-injection evaluations are reviewed.

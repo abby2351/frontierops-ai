@@ -67,6 +67,9 @@ module "hosting" {
     FOUNDRY_MODEL_DEPLOYMENT              = module.foundry.model_deployment_name
     APPLICATIONINSIGHTS_CONNECTION_STRING = module.monitoring.app_insights_connection_string
     OTEL_SERVICE_NAME                     = "frontierops-ai-api"
+    ENTRA_TENANT_ID                       = var.entra_tenant_id
+    ENTRA_API_AUDIENCE                    = var.entra_api_audience
+    ENTRA_REQUIRED_SCOPE                  = "access_as_user"
   }
   tags = local.tags
 }

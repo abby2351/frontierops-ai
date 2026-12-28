@@ -13,6 +13,14 @@ variable "suffix" {
     error_message = "Use 4-8 lowercase letters/numbers."
   }
 }
+variable "entra_tenant_id" {
+  description = "Microsoft Entra tenant that issues API access tokens"
+  type        = string
+}
+variable "entra_api_audience" {
+  description = "Application ID (audience) of the FrontierOps API app registration"
+  type        = string
+}
 locals {
   prefix = "fo-dev-${var.suffix}"
   tags = {

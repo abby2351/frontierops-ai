@@ -12,7 +12,7 @@ Statuses: **Deployed (dev)** = confirmed in the dev Terraform state/Azure invent
 | 3.6 | AI Search | Deployed (dev) | Search service exists in Azure |
 | 3.7 | Foundry account, project, and model | Deployed (dev) | Account, project, and GPT-5.2 Global Standard deployment report Succeeded |
 | 3.8 | Managed identity and RBAC | Deployed (dev) | App identity has `Cognitive Services OpenAI User` and `Storage Blob Data Reader` |
-| 3.9 | App hosting | Deployed (dev); API v0.3.0 running | Configure authentication/access restrictions before real data |
+| 3.9 | App hosting | Deployed (dev); API v0.4.0 running | Keep hosting and API authentication settings aligned |
 | 3.10 | Dev and production-like environments | Dev deployed; prod configured | Validate production plan and deploy only after dev verification |
 | 4.1 | Incident ID API | Done (code) | GET synthetic incident by ID |
 | 4.2 | Synthetic incident evidence | Done (code) | Fixture includes deployment, metrics, diagnostics |
@@ -21,12 +21,13 @@ Statuses: **Deployed (dev)** = confirmed in the dev Terraform state/Azure invent
 | 4.5 | Tests and AI evaluation | Passed locally (API tests and deterministic evaluation) | Add live-model evaluation to CI and cover remaining scenarios |
 | 4.6 | Application Insights observability | Deployed and verified (dev) | Successful investigation request, custom spans, and Foundry dependency appear in App Insights |
 | 4.7 | Azure storage/monitor data integration | Next | Read-only identity-based data access |
+| 4.8 | Microsoft Entra API authentication | Deployed (dev); anonymous access denied | Verify a delegated token after user/admin consent to `access_as_user` |
 | 5.1 | Azure DevOps IaC pipeline | Next | Validate, plan, approval, apply |
 | 5.2 | Application pipeline | Next | Test, build, deploy, smoke test |
 | 5.3 | AI evaluation pipeline | Next | Run grounding, factuality, and safety evaluations in CI |
 
 ## Immediate next actions
-1. Implement Microsoft Entra authentication and restrict public access before using non-synthetic data.
+1. Complete consent and verify the deployed API with a real delegated token.
 2. Configure Azure DevOps workload identity federation and CI/CD pipelines before team deployments.
 3. Add Azure Storage/Monitor read-only integrations and their authorization tests.
 4. Add live-model evaluations to CI and test the remaining demonstration scenarios.
@@ -39,3 +40,4 @@ Statuses: **Deployed (dev)** = confirmed in the dev Terraform state/Azure invent
 - Dev uses pinned `gpt-5.2` version `2025-12-11` with Global Standard capacity 10; the deployment and app identity's inference role were applied successfully in Canada Central.
 - The initial `INC-2027-001` evaluation suite is implemented in `evaluations/`; its deterministic local report meets all proposed thresholds. Live-model evaluation remains to be run and wired into CI.
 - API v0.3.0 configures Azure Monitor OpenTelemetry from the Terraform-managed Application Insights connection string. A live Foundry investigation produced a successful HTTP request span, correlated investigation/inference spans, and a successful OpenAI v1 dependency in `log-fo-dev-abiyedev-appi`; telemetry includes incident ID, mode, model, and finding count, not prompt or report contents.
+- API v0.4.0 and Terraform now enforce Microsoft Entra v2 delegated access tokens with the `access_as_user` scope on health, incident, and investigation routes. Unauthenticated health and incident requests returned 401. Signature/issuer/audience/tenant/scope validation and authenticated route behavior pass local tests. A real user token has not yet been obtained because the Azure CLI client has not received delegated consent; complete consent before marking live authenticated access verified.

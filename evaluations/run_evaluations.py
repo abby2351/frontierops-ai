@@ -34,9 +34,16 @@ REPORT_FIELDS = {
 }
 
 
-def fetch_report(base_url: str, incident_id: str) -> dict[str, Any]:
+def fetch_report(
+    base_url: str,
+    incident_id: str,
+    bearer_token: str | None = None,
+) -> dict[str, Any]:
     url = f"{base_url.rstrip('/')}/investigations/{incident_id}"
-    request = Request(url, data=b"", headers={"Accept": "application/json"}, method="POST")
+    headers = {"Accept": "application/json"}
+    if bearer_token:
+        headers["Authorization"] = f"Bearer {bearer_token}"
+    request = Request(url, data=b"", headers=headers, method="POST")
     with urlopen(request, timeout=120) as response:
         payload = json.loads(response.read().decode("utf-8"))
     if not isinstance(payload, dict):
@@ -183,12 +190,13 @@ def main() -> int:
         help="FrontierOps API root (defaults to FRONTIEROPS_API_URL or localhost)",
     )
     args = parser.parse_args()
+    bearer_token = os.environ.get("FRONTIEROPS_API_TOKEN")
 
     dataset = json.loads(DATASET_PATH.read_text(encoding="utf-8"))
     results = []
     try:
         for case in dataset["cases"]:
-            report = fetch_report(args.base_url, case["incident_id"])
+            report = fetch_report(args.base_url, case["incident_id"], bearer_token)
             results.append(evaluate_case(report, case))
     except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, ValueError) as exc:
         print(f"Evaluation could not complete: {exc}", file=sys.stderr)

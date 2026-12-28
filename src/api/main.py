@@ -1,13 +1,14 @@
 import logging
 import os
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 
 from src.agents.investigation import load_incident, investigate
+from src.security.entra_auth import require_access_token
 
-app = FastAPI(title='FrontierOps AI', version='0.3.0')
+app = FastAPI(title='FrontierOps AI', version='0.4.0')
 logger = logging.getLogger('frontierops')
 tracer = trace.get_tracer(__name__)
 
@@ -33,18 +34,24 @@ def _configure_observability() -> None:
 
 _configure_observability()
 
-@app.get('/health')
+@app.get('/health', dependencies=[Depends(require_access_token)])
 def health():
     return {'status':'ok', 'version':app.version}
 
-@app.get('/incidents/{incident_id}')
+@app.get(
+    '/incidents/{incident_id}',
+    dependencies=[Depends(require_access_token)],
+)
 def incident(incident_id: str):
     result = load_incident(incident_id)
     if result is None:
         raise HTTPException(404, 'Incident not found')
     return result
 
-@app.post('/investigations/{incident_id}')
+@app.post(
+    '/investigations/{incident_id}',
+    dependencies=[Depends(require_access_token)],
+)
 def investigation(incident_id: str):
     result = load_incident(incident_id)
     if result is None:

@@ -4,7 +4,7 @@
 
 **Project Owner:** Abiye Owunari  
 **Project Type:** Forward Deployed Engineering Portfolio  
-**Status:** Dev API and Foundry inference deployed; MVP implementation in progress
+**Status:** Dev API, Foundry inference, observability, and Entra token enforcement deployed; MVP implementation in progress
 **Target Year:** 2027
 
 ## Overview
@@ -28,12 +28,10 @@ and synthetic operational data.
 
 ## Current Implementation Status
 
-The dev Azure foundation, GPT-5.2 model deployment, and managed-identity
-inference access are deployed. API version 0.3.0 is running in App Service with
-Application Insights request and inference tracing; a successful live
-Foundry-backed investigation was verified in the `log-fo-dev-abiyedev-appi`
-resource. The app is still public and unauthenticated, so it must only be used
-with synthetic data until access controls are added.
+The dev Azure foundation, GPT-5.2 model deployment, managed-identity inference
+access, Application Insights tracing, and Microsoft Entra delegated-token
+validation are deployed with API version 0.4.0. Anonymous API requests return
+HTTP 401; a live delegated request still requires client consent to the API scope.
 
 ## Solution Design
 
@@ -245,12 +243,57 @@ python -m evaluations.run_evaluations
 To evaluate a different API endpoint, pass `--base-url` or set
 `FRONTIEROPS_API_URL`. The runner exits with status 1 if an acceptance
 threshold is missed, or status 2 if it cannot retrieve/evaluate the report.
+For protected API instances, set `FRONTIEROPS_API_TOKEN` to a valid delegated
+bearer token; the runner sends it as an Authorization header and does not print
+or persist it.
 Thresholds are proposed acceptance criteria; evaluation results are reported
 separately. The initial local deterministic report passes all thresholds.
 Run the same suite against the live Foundry-backed API before treating these
 results as evidence of live-model quality. Factuality and safety checks use
 dataset-specific text rules; they are regression checks, not a substitute for
 human review or semantic verification.
+
+## Microsoft Entra API authentication
+
+The API requires a Microsoft Entra v2 delegated access token carrying the
+`access_as_user` scope. The health, incident, and investigation endpoints are
+all protected. Tokens are signature-validated against the tenant's OpenID
+signing keys, then checked for issuer, audience, tenant, expiry, and scope.
+Authentication fails closed if the tenant or API audience is not configured.
+The API does not use or log bearer tokens.
+
+The dev API registration is single-tenant and exposes this scope:
+
+```text
+api://df8b6c1c-1210-4832-9914-1d048050b041/access_as_user
+```
+
+For an interactive developer session, sign in with the API scope (the user may
+need to grant consent, or a tenant administrator may need to grant admin
+consent), then obtain a token:
+
+```powershell
+az login --scope api://df8b6c1c-1210-4832-9914-1d048050b041/access_as_user
+$token = az account get-access-token --scope api://df8b6c1c-1210-4832-9914-1d048050b041/access_as_user --query accessToken -o tsv
+Invoke-RestMethod -Uri "https://app-fo-dev-abiyedev.azurewebsites.net/health" -Headers @{ Authorization = "Bearer $token" }
+```
+
+For the local API and evaluation runner, configure the same tenant and audience
+values and provide the token only in the current PowerShell session:
+
+```powershell
+$env:ENTRA_TENANT_ID = "<your-tenant-id>"
+$env:ENTRA_API_AUDIENCE = "<your-api-application-id>"
+$env:FRONTIEROPS_API_TOKEN = az account get-access-token --scope api://<your-api-application-id>/access_as_user --query accessToken -o tsv
+```
+
+Terraform's dev root requires `entra_tenant_id` and `entra_api_audience`
+(the API registration's application/client ID) when planning or applying.
+Do not disable token validation for deployed environments. The API registration
+is a tenant-level resource and is currently managed outside Terraform; track
+its scope and consent configuration alongside the environment. A delegated
+token cannot be obtained until the client receives user or administrator
+consent for this scope.
 
 ## Security Principles
 

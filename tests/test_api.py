@@ -2,11 +2,20 @@ import json
 import sys
 from types import ModuleType, SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 from src.agents.investigation import investigate, load_incident
 from src.api.main import app
+from src.security.entra_auth import require_access_token
 
 client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def authorize_api_test_requests():
+    app.dependency_overrides[require_access_token] = lambda: None
+    yield
+    app.dependency_overrides.pop(require_access_token, None)
 
 
 class _RecordingSpan:
