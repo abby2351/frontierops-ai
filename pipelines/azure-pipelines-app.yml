@@ -32,10 +32,19 @@ pool:
   vmImage: ubuntu-latest
 
 variables:
-  pythonVersion: "3.11"
-  azureServiceConnection: "FrontierOps-Dev-ARM"
-  azureWebAppName: "app-fo-dev-abiyedev"
-  apiBaseUrl: "https://app-fo-dev-abiyedev.azurewebsites.net"
+  - group: frontierops-dev-secrets
+
+  - name: pythonVersion
+    value: "3.11"
+
+  - name: azureServiceConnection
+    value: "FrontierOps-Dev-ARM"
+
+  - name: azureWebAppName
+    value: "app-fo-dev-abiyedev"
+
+  - name: apiBaseUrl
+    value: "https://app-fo-dev-abiyedev.azurewebsites.net"
 
 stages:
   - stage: Validate
