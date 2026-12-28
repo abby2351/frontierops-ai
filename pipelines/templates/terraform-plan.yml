@@ -35,6 +35,16 @@ steps:
         plan_file="${plan_dir}/dev.tfplan"
         mkdir -p "$plan_dir"
 
+        if ! az storage blob list \
+          --account-name stfrontieropstf366178 \
+          --container-name tfstate \
+          --auth-mode login \
+          --num-results 1 \
+          --output none; then
+          echo "The service connection cannot access the Terraform state container. Assign Storage Blob Data Contributor at the tfstate container scope." >&2
+          exit 1
+        fi
+
         terraform -chdir="$TF_ROOT" init -input=false -lockfile=readonly
         terraform -chdir="$TF_ROOT" plan \
           -input=false \

@@ -313,10 +313,13 @@ Before creating the Azure DevOps pipeline:
    `TerraformInstaller@1` is available.
 2. Create a pipeline using `pipelines/azure-pipelines-infra.yml`.
 3. Authorize the existing `FrontierOps-Dev-ARM` service connection. It needs
-   the necessary dev resource permissions and Azure AD data-plane permission
-   to access the existing state container (`Storage Blob Data Contributor`);
-   the pipeline also fails closed unless the connection selects the existing
-   dev subscription.
+   the necessary dev resource permissions. Its service principal needs
+   `Storage Blob Data Contributor` on the existing `tfstate` blob container in
+   `stfrontieropstf366178`; management-plane `Contributor` on the dev resource
+   group alone does not grant blob data access. The pipeline checks state
+   container access before Terraform initialization and fails with a targeted
+   message if the role is missing. It also fails closed unless the service
+   connection selects the existing dev subscription.
 4. Ensure the `frontierops-dev` environment and pipeline approvers are
    authorized. The YAML includes an explicit manual validation step; configure
    the environment's approvals/checks as an additional control if desired.
@@ -326,7 +329,10 @@ Before creating the Azure DevOps pipeline:
 The pipeline intentionally does not apply the production-like root. That root
 does not currently declare a remote backend; only the existing dev state is
 configured and targeted. No Terraform apply or Azure resource changes have
-been performed by adding this pipeline.
+been performed by adding this pipeline. The Azure DevOps service principal
+`owunaria-FrontierOps-3a3b5082-dfb1-4364-a95f-e9cec3e5925a` has been granted
+the minimum blob data role on the existing dev state container to resolve the
+backend access denial.
 
 ## Microsoft Entra API authentication
 
