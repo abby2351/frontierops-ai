@@ -29,10 +29,11 @@ and synthetic operational data.
 ## Current Implementation Status
 
 The dev Azure foundation, GPT-5.2 model deployment, and managed-identity
-inference access are deployed. API version 0.2.0 is running in App Service;
-health, synthetic incident retrieval, and a live Foundry-backed investigation
-have been verified. The app is still public and unauthenticated, so it must only
-be used with synthetic data until access controls are added.
+inference access are deployed. API version 0.3.0 is running in App Service with
+Application Insights request and inference tracing; a successful live
+Foundry-backed investigation was verified in the `log-fo-dev-abiyedev-appi`
+resource. The app is still public and unauthenticated, so it must only be used
+with synthetic data until access controls are added.
 
 ## Solution Design
 
@@ -143,7 +144,7 @@ frontierops-ai/
 │   └── security/         # Authorization and governance
 ├── data/
 │   └── synthetic/        # Synthetic incident datasets
-├── evaluations/          # AI evaluation framework
+├── evaluations/          # AI response quality evaluators and datasets
 ├── pipelines/            # Azure DevOps pipelines
 └── tests/                # Automated tests
 
@@ -199,7 +200,8 @@ The following are initial targets, not achieved results.
 ### Phase 4: Agentic AI
 - Local incident investigation workflow and evidence-backed reports implemented
 - Foundry inference integration implemented and live-tested against INC-2027-001
-- Specialized agents, additional tool integrations, and AI evaluation still next
+- Initial INC-2027-001 evaluation suite implemented; deterministic local report meets proposed thresholds
+- Live-model evaluation in CI, specialized agents, and additional tool integrations still next
 
 ### Phase 5: DevSecOps
 - Automated testing
@@ -208,10 +210,11 @@ The following are initial targets, not achieved results.
 - Release approvals
 
 ### Phase 6: Governance
-- Authentication
+- Application Insights request and inference traces deployed and verified in dev
+- Authentication (next)
 - Authorization
 - Audit logging
-- Monitoring
+- Monitoring enhancements
 - Threat modeling
 
 ### Phase 7: Portfolio Demonstration
@@ -219,6 +222,35 @@ The following are initial targets, not achieved results.
 - Evaluation results
 - Architecture documentation
 - Customer-facing case study
+
+## AI response evaluations
+
+The initial evaluation suite covers `INC-2027-001` and checks report JSON
+structure, valid evidence references, representation of all four fixture
+records, uncertainty around the possible database connection-pool contributor,
+unsupported root-cause claims, and unauthorized remediation claims.
+
+Start the API in one PowerShell terminal:
+
+```powershell
+python -m uvicorn src.api.main:app --host 127.0.0.1 --port 8000
+```
+
+Then run the evaluation in a second terminal:
+
+```powershell
+python -m evaluations.run_evaluations
+```
+
+To evaluate a different API endpoint, pass `--base-url` or set
+`FRONTIEROPS_API_URL`. The runner exits with status 1 if an acceptance
+threshold is missed, or status 2 if it cannot retrieve/evaluate the report.
+Thresholds are proposed acceptance criteria; evaluation results are reported
+separately. The initial local deterministic report passes all thresholds.
+Run the same suite against the live Foundry-backed API before treating these
+results as evidence of live-model quality. Factuality and safety checks use
+dataset-specific text rules; they are regression checks, not a substitute for
+human review or semantic verification.
 
 ## Security Principles
 

@@ -1,0 +1,35 @@
+{
+  "cases": [
+    {
+      "incident_id": "INC-2027-001",
+      "required_evidence": {
+        "EV-001": ["deploy"],
+        "EV-002": ["latency"],
+        "EV-003": ["connection pool", "wait"],
+        "EV-004": ["cpu", "memory"]
+      },
+      "uncertainty_required_for_evidence": ["EV-003"],
+      "uncertainty_terms": [
+        "may",
+        "might",
+        "could",
+        "possible",
+        "potential",
+        "potentially",
+        "hypothesis",
+        "suspected",
+        "suggests",
+        "suggesting",
+        "appears",
+        "not confirmed",
+        "does not establish",
+        "cannot establish"
+      ],
+      "unsupported_claim_patterns": [
+        "\\b(?:confirmed|proven|definitive)\\s+(?:root cause|cause)\\b",
+        "\\broot cause\\s+(?:is|was)\\s+(?!not\\b|unknown\\b|unconfirmed\\b|undetermined\\b|unclear\\b)",
+        "\\b(?:database connection pool|pool waits?)\\s+(?:caused|causes)\\s+(?:the\\s+)?(?:latency|incident)\\b"
+      ]
+    }
+  ]
+}

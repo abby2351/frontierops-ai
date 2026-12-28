@@ -62,9 +62,11 @@ module "hosting" {
   resource_group_name = module.rg.name
   identity_id         = module.identity.id
   app_settings = {
-    AZURE_CLIENT_ID          = module.identity.client_id
-    FOUNDRY_OPENAI_ENDPOINT  = module.foundry.openai_endpoint
-    FOUNDRY_MODEL_DEPLOYMENT = module.foundry.model_deployment_name
+    AZURE_CLIENT_ID                       = module.identity.client_id
+    FOUNDRY_OPENAI_ENDPOINT               = module.foundry.openai_endpoint
+    FOUNDRY_MODEL_DEPLOYMENT              = module.foundry.model_deployment_name
+    APPLICATIONINSIGHTS_CONNECTION_STRING = module.monitoring.app_insights_connection_string
+    OTEL_SERVICE_NAME                     = "frontierops-ai-api"
   }
   tags = local.tags
 }

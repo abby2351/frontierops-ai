@@ -1,8 +1,14 @@
 import json
+import logging
 import os
 from pathlib import Path
 
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
+
 DATA = Path(__file__).resolve().parents[2] / 'data' / 'synthetic'
+logger = logging.getLogger('frontierops')
+tracer = trace.get_tracer(__name__)
 
 def load_incident(incident_id: str) -> dict | None:
     # Whitelist known IDs: never interpolate untrusted paths.
@@ -110,22 +116,44 @@ def investigate(incident: dict) -> dict:
     }
     try:
         client = OpenAI(base_url=endpoint.rstrip('/') + '/openai/v1/', api_key=provider)
-        response = client.responses.create(
-            model=model,
-            instructions=('You are a read-only incident analyst. Use ONLY supplied evidence. '
-                          'Cite evidence IDs for every finding; distinguish hypotheses from facts. '
-                          'Never claim remediation was performed. Keep the summary, next steps, '
-                          'and limitations concise.'),
-            input=json.dumps(incident),
-            text={
-                'format': {
-                    'type': 'json_schema',
-                    'name': 'incident_investigation',
-                    'schema': output_schema,
-                    'strict': True,
-                }
-            },
-        )
+        with tracer.start_as_current_span('frontierops.foundry.inference') as span:
+            span.set_attribute('frontierops.incident.id', incident['incident_id'])
+            span.set_attribute('gen_ai.system', 'azure.ai.foundry')
+            span.set_attribute('gen_ai.request.model', model)
+            try:
+                response = client.responses.create(
+                    model=model,
+                    instructions=('You are a read-only incident analyst. Use ONLY supplied evidence. '
+                                  'Cite evidence IDs for every finding; distinguish hypotheses from facts. '
+                                  'Never claim remediation was performed. Keep the summary, next steps, '
+                                  'and limitations concise.'),
+                    input=json.dumps(incident),
+                    text={
+                        'format': {
+                            'type': 'json_schema',
+                            'name': 'incident_investigation',
+                            'schema': output_schema,
+                            'strict': True,
+                        }
+                    },
+                )
+            except (AzureError, OpenAIError) as exc:
+                span.set_status(Status(StatusCode.ERROR))
+                span.set_attribute('error.type', type(exc).__name__)
+                logger.error(
+                    'Foundry inference failed',
+                    extra={
+                        'incident_id': incident['incident_id'],
+                        'model': model,
+                        'error_type': type(exc).__name__,
+                    },
+                )
+                raise RuntimeError(f'Foundry inference request failed: {exc}') from exc
+            span.set_attribute('frontierops.inference.status', 'completed')
+            logger.info(
+                'Foundry inference completed',
+                extra={'incident_id': incident['incident_id'], 'model': model},
+            )
     except (AzureError, OpenAIError) as exc:
         raise RuntimeError(f'Foundry inference request failed: {exc}') from exc
 

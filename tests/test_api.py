@@ -9,6 +9,36 @@ from src.api.main import app
 client = TestClient(app)
 
 
+class _RecordingSpan:
+    def __init__(self):
+        self.attributes = {}
+        self.status = None
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        del _args
+        return False
+
+    def set_attribute(self, name, value):
+        self.attributes[name] = value
+
+    def set_status(self, status):
+        self.status = status
+
+
+class _RecordingTracer:
+    def __init__(self):
+        self.spans = []
+
+    def start_as_current_span(self, _name):
+        del _name
+        span = _RecordingSpan()
+        self.spans.append(span)
+        return span
+
+
 def _install_foundry_mocks(monkeypatch, response_text, calls):
     azure_package = ModuleType('azure')
     core_package = ModuleType('azure.core')
@@ -78,6 +108,25 @@ def test_investigation_uses_local_mode_without_foundry(monkeypatch):
     assert all(f['evidence_ids'] for f in report['findings'])
 
 
+def test_investigation_records_metadata_only_span(monkeypatch):
+    import src.api.main as api_module
+
+    monkeypatch.delenv('FOUNDRY_OPENAI_ENDPOINT', raising=False)
+    monkeypatch.delenv('FOUNDRY_MODEL_DEPLOYMENT', raising=False)
+    tracer = _RecordingTracer()
+    monkeypatch.setattr(api_module, 'tracer', tracer)
+
+    response = client.post('/investigations/INC-2027-001')
+
+    assert response.status_code == 200
+    assert len(tracer.spans) == 1
+    assert tracer.spans[0].attributes == {
+        'frontierops.incident.id': 'INC-2027-001',
+        'frontierops.investigation.mode': 'local-deterministic',
+        'frontierops.investigation.finding_count': 3,
+    }
+
+
 def test_investigation_rejects_incomplete_foundry_configuration(monkeypatch):
     monkeypatch.setenv('FOUNDRY_OPENAI_ENDPOINT', 'https://example.openai.azure.com')
     monkeypatch.delenv('FOUNDRY_MODEL_DEPLOYMENT', raising=False)
@@ -86,6 +135,8 @@ def test_investigation_rejects_incomplete_foundry_configuration(monkeypatch):
 
 
 def test_foundry_inference_uses_v1_endpoint_and_validates_evidence(monkeypatch):
+    import src.agents.investigation as investigation_module
+
     incident = load_incident('INC-2027-001')
     assert incident is not None
     evidence_id = incident['evidence'][0]['id']
@@ -96,6 +147,8 @@ def test_foundry_inference_uses_v1_endpoint_and_validates_evidence(monkeypatch):
         'limitations': ['Synthetic evidence only.'],
     })
     calls = {}
+    tracer = _RecordingTracer()
+    monkeypatch.setattr(investigation_module, 'tracer', tracer)
     _install_foundry_mocks(monkeypatch, response_text, calls)
     monkeypatch.setenv('FOUNDRY_OPENAI_ENDPOINT', 'https://example.openai.azure.com/')
     monkeypatch.setenv('FOUNDRY_MODEL_DEPLOYMENT', 'gpt-5.2')
@@ -113,6 +166,13 @@ def test_foundry_inference_uses_v1_endpoint_and_validates_evidence(monkeypatch):
     assert response_format['strict'] is True
     assert response_format['schema']['properties']['summary']['type'] == 'string'
     assert response_format['schema']['properties']['recommended_next_steps']['items']['type'] == 'string'
+    assert len(tracer.spans) == 1
+    assert tracer.spans[0].attributes == {
+        'frontierops.incident.id': 'INC-2027-001',
+        'gen_ai.system': 'azure.ai.foundry',
+        'gen_ai.request.model': 'gpt-5.2',
+        'frontierops.inference.status': 'completed',
+    }
 
 
 def test_foundry_inference_rejects_unknown_evidence(monkeypatch):
