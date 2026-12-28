@@ -26,7 +26,7 @@ pool:
   vmImage: ubuntu-latest
 
 variables:
-  terraformVersion: "1.17.3"
+  terraformVersion: "1.11.4"
   azureServiceConnection: "FrontierOps-Dev-ARM"
   expectedAzureSubscriptionId: "f1f2c46e-1d94-4e5b-8bb3-aa9f5b7ef140"
   terraformDevSuffix: "abiyedev"
