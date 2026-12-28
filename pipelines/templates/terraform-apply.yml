@@ -1,0 +1,48 @@
+parameters:
+  - name: environmentDirectory
+    type: string
+  - name: serviceConnection
+    type: string
+  - name: expectedSubscriptionId
+    type: string
+  - name: suffix
+    type: string
+  - name: apiAudience
+    type: string
+
+steps:
+  - download: current
+    artifact: "frontierops-dev-terraform-plan"
+
+  - task: TerraformInstaller@1
+    displayName: Install Terraform $(terraformVersion)
+    inputs:
+      terraformVersion: "$(terraformVersion)"
+
+  - task: AzureCLI@2
+    displayName: Apply the exact reviewed plan using existing dev state
+    inputs:
+      azureSubscription: "${{ parameters.serviceConnection }}"
+      scriptType: bash
+      scriptLocation: inlineScript
+      inlineScript: |
+        set -euo pipefail
+        subscription_id="$(az account show --query id --output tsv)"
+        if [[ "$subscription_id" != "$EXPECTED_SUBSCRIPTION_ID" ]]; then
+          echo "Service connection targets an unexpected Azure subscription." >&2
+          exit 1
+        fi
+        export TF_VAR_subscription_id="$subscription_id"
+        export TF_VAR_entra_tenant_id="$(az account show --query tenantId --output tsv)"
+        plan_file="$(Pipeline.Workspace)/frontierops-dev-terraform-plan/dev.tfplan"
+
+        terraform -chdir="$TF_ROOT" init -input=false -lockfile=readonly
+        terraform -chdir="$TF_ROOT" apply \
+          -input=false \
+          -lock-timeout=5m \
+          "$plan_file"
+    env:
+      TF_ROOT: "$(Build.SourcesDirectory)/${{ parameters.environmentDirectory }}"
+      EXPECTED_SUBSCRIPTION_ID: "${{ parameters.expectedSubscriptionId }}"
+      TF_VAR_suffix: "${{ parameters.suffix }}"
+      TF_VAR_entra_api_audience: "${{ parameters.apiAudience }}"

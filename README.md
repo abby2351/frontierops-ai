@@ -285,8 +285,48 @@ delegated token expires and is not a sustainable unattended credential; use a
 supported application-permission/client-credentials design (with corresponding
 API authorization support) or another approved fresh-token acquisition flow
 before relying on scheduled unattended live evaluations.
-Pipeline YAML being present does not mean the pipeline, service connection, or
-secret has been configured or run.
+The supplied Azure DevOps run `20261228.1` completed its live evaluation task
+successfully. The result JSON was not available here, so inspect its published
+artifact before concluding that every evaluation threshold passed; a green task
+status alone is not a substitute for checking the report metrics.
+
+## Azure DevOps Terraform infrastructure pipeline
+
+The infrastructure pipeline is defined in
+[`pipelines/azure-pipelines-infra.yml`](pipelines/azure-pipelines-infra.yml) and
+reuses the existing dev Terraform root, Azure Storage backend, Azure Resource
+Manager service connection, and `frontierops-dev` environment. Pull requests
+run formatting, validation, and Checkov scans without Azure credentials.
+Successful `main` runs plan against the existing dev remote state, block any
+resource deletion/replacement, publish a reviewable saved plan, require human
+approval, apply that exact plan, and verify the existing dev resource group and
+App Service. Checkov reports the full Terraform scan and blocks changes that
+fail the explicitly selected HTTPS/TLS, private blob access, managed identity,
+and Key Vault recovery controls; its current local checks do not provide
+severity metadata for a reliable severity-only gate. The current full scan
+reports 27 findings while the 13 selected blocking controls pass; triage the
+advisory findings before production-like deployment.
+
+Before creating the Azure DevOps pipeline:
+
+1. Install the Microsoft DevLabs Terraform task extension so
+   `TerraformInstaller@1` is available.
+2. Create a pipeline using `pipelines/azure-pipelines-infra.yml`.
+3. Authorize the existing `FrontierOps-Dev-ARM` service connection. It needs
+   the necessary dev resource permissions and Azure AD data-plane permission
+   to access the existing state container (`Storage Blob Data Contributor`);
+   the pipeline also fails closed unless the connection selects the existing
+   dev subscription.
+4. Ensure the `frontierops-dev` environment and pipeline approvers are
+   authorized. The YAML includes an explicit manual validation step; configure
+   the environment's approvals/checks as an additional control if desired.
+5. Restrict pipeline artifact/read permissions and retention. The saved plan
+   and human-readable plan can contain sensitive Terraform values.
+
+The pipeline intentionally does not apply the production-like root. That root
+does not currently declare a remote backend; only the existing dev state is
+configured and targeted. No Terraform apply or Azure resource changes have
+been performed by adding this pipeline.
 
 ## Microsoft Entra API authentication
 

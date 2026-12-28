@@ -1,0 +1,177 @@
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - infrastructure/terraform/**
+      - pipelines/azure-pipelines-infra.yml
+      - pipelines/templates/**
+      - scripts/check_terraform_plan.py
+      - tests/test_terraform_plan.py
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - infrastructure/terraform/**
+      - pipelines/azure-pipelines-infra.yml
+      - pipelines/templates/**
+      - scripts/check_terraform_plan.py
+      - tests/test_terraform_plan.py
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  terraformVersion: "1.17.3"
+  azureServiceConnection: "FrontierOps-Dev-ARM"
+  expectedAzureSubscriptionId: "f1f2c46e-1d94-4e5b-8bb3-aa9f5b7ef140"
+  terraformDevSuffix: "abiyedev"
+  entraApiAudience: "df8b6c1c-1210-4832-9914-1d048050b041"
+  devResourceGroup: "rg-fo-dev-abiyedev"
+  devWebAppName: "app-fo-dev-abiyedev"
+
+stages:
+  - stage: Validate
+    displayName: Format, validate, and scan Terraform
+    jobs:
+      - job: TerraformValidation
+        displayName: Validate dev and production-like Terraform roots
+        steps:
+          - task: TerraformInstaller@1
+            displayName: Install Terraform $(terraformVersion)
+            inputs:
+              terraformVersion: "$(terraformVersion)"
+
+          - script: |
+              set -euo pipefail
+              terraform fmt -check -recursive infrastructure/terraform
+              for environment in dev prod; do
+                root="infrastructure/terraform/environments/${environment}"
+                terraform -chdir="${root}" init \
+                  -backend=false \
+                  -input=false \
+                  -lockfile=readonly
+                terraform -chdir="${root}" validate
+              done
+            displayName: Run Terraform format and validation
+
+      - job: TerraformSecurityScan
+        displayName: Scan Terraform and enforce mandatory security controls
+        steps:
+          - task: UsePythonVersion@0
+            displayName: Select Python 3.11 for Checkov
+            inputs:
+              versionSpec: "3.11"
+
+          - script: |
+              python -m pip install --disable-pip-version-check checkov==3.2.497
+              checkov \
+                --directory infrastructure/terraform \
+                --framework terraform \
+                --soft-fail \
+                --quiet
+              checkov \
+                --directory infrastructure/terraform \
+                --framework terraform \
+                --check CKV_AZURE_3,CKV_AZURE_14,CKV_AZURE_15,CKV_AZURE_34,CKV_AZURE_44,CKV_AZURE_57,CKV_AZURE_71,CKV_AZURE_110,CKV_AZURE_111,CKV_AZURE_190,CKV_AZURE_244,CKV2_AZURE_40,CKV2_AZURE_47
+            displayName: Report all findings and gate core security controls
+
+  - stage: PlanDev
+    displayName: Plan existing dev infrastructure
+    dependsOn: Validate
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - job: PlanDevInfrastructure
+        displayName: Plan using existing dev remote state
+        steps:
+          - checkout: self
+          - template: templates/terraform-plan.yml
+            parameters:
+              environmentDirectory: infrastructure/terraform/environments/dev
+              serviceConnection: "$(azureServiceConnection)"
+              expectedSubscriptionId: "$(expectedAzureSubscriptionId)"
+              suffix: "$(terraformDevSuffix)"
+              apiAudience: "$(entraApiAudience)"
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish binary and reviewable Terraform plan
+            inputs:
+              targetPath: "$(Build.ArtifactStagingDirectory)/terraform-dev-plan"
+              artifact: "frontierops-dev-terraform-plan"
+
+  - stage: ApplyDev
+    displayName: Approve and apply dev plan
+    dependsOn: PlanDev
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - job: ReviewPlan
+        displayName: Require human approval for the saved plan
+        pool: server
+        timeoutInMinutes: 1440
+        steps:
+          - task: ManualValidation@0
+            timeoutInMinutes: 1440
+            inputs:
+              notifyUsers: ""
+              instructions: >-
+                Review the frontierops-dev-terraform-plan artifact, especially
+                dev-plan.txt. Approve only expected in-place changes. The plan
+                must contain no deletions or replacements; reject unexpected
+                changes. The artifact can contain sensitive Terraform values
+                and must not be shared outside authorized project users.
+              onTimeout: reject
+
+      - deployment: ApplyDevInfrastructure
+        displayName: Apply the approved dev plan
+        dependsOn: ReviewPlan
+        environment: "frontierops-dev"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: templates/terraform-apply.yml
+                  parameters:
+                    environmentDirectory: infrastructure/terraform/environments/dev
+                    serviceConnection: "$(azureServiceConnection)"
+                    expectedSubscriptionId: "$(expectedAzureSubscriptionId)"
+                    suffix: "$(terraformDevSuffix)"
+                    apiAudience: "$(entraApiAudience)"
+
+  - stage: VerifyDev
+    displayName: Verify deployed dev infrastructure
+    dependsOn: ApplyDev
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - job: VerifyDevResources
+        displayName: Confirm the existing dev resource group and App Service
+        steps:
+          - task: AzureCLI@2
+            displayName: Verify dev resource group and web app are running
+            inputs:
+              azureSubscription: "$(azureServiceConnection)"
+              scriptType: bash
+              scriptLocation: inlineScript
+              inlineScript: |
+                set -euo pipefail
+                subscription_id="$(az account show --query id --output tsv)"
+                if [[ "$subscription_id" != "$(expectedAzureSubscriptionId)" ]]; then
+                  echo "Service connection targets an unexpected Azure subscription." >&2
+                  exit 1
+                fi
+                group_state="$(az group show \
+                  --name "$(devResourceGroup)" \
+                  --query properties.provisioningState \
+                  --output tsv)"
+                app_state="$(az webapp show \
+                  --resource-group "$(devResourceGroup)" \
+                  --name "$(devWebAppName)" \
+                  --query state \
+                  --output tsv)"
+                test "$group_state" = "Succeeded"
+                test "$app_state" = "Running"
+                echo "Verified existing resource group and App Service."

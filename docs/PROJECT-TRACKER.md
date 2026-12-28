@@ -18,20 +18,21 @@ Statuses: **Deployed (dev)** = confirmed in the dev Terraform state/Azure invent
 | 4.2 | Synthetic incident evidence | Done (code) | Fixture includes deployment, metrics, diagnostics |
 | 4.3 | Foundry reasoning adapter | Live-tested in dev | GPT-5.2 returns valid JSON from the deployed API |
 | 4.4 | Evidence-backed report | Done (local and live) | Findings cite evidence IDs |
-| 4.5 | Tests and AI evaluation | Passed locally; pipeline gates implemented, run pending | Run live-model gate after Azure DevOps setup and cover remaining scenarios |
+| 4.5 | Tests and AI evaluation | Deterministic suite passed; live Foundry task completed in pipeline, result JSON not inspected here | Verify published live result thresholds and cover remaining scenarios |
 | 4.6 | Application Insights observability | Deployed and verified (dev) | Successful investigation request, custom spans, and Foundry dependency appear in App Insights |
 | 4.7 | Azure storage/monitor data integration | Next | Read-only identity-based data access |
 | 4.8 | Microsoft Entra API authentication | Deployed (dev); anonymous access denied | Verify a delegated token after user/admin consent to `access_as_user` |
-| 5.1 | Azure DevOps IaC pipeline | Next | Validate, plan, approval, apply |
-| 5.2 | Application pipeline | YAML implemented; Azure DevOps setup pending | Test, build, deploy, smoke test |
-| 5.3 | AI evaluation pipeline | Deterministic and live gates in application YAML; run pending | Run grounding, factuality, and safety evaluations in CI |
+| 5.1 | Azure DevOps IaC pipeline | YAML implemented; Azure DevOps setup/run pending | Validate, plan existing dev state, approval, apply, verify |
+| 5.2 | Application pipeline | First automated dev deployment and live Foundry task succeeded (run 20261228.1) | Confirm published live-evaluation JSON thresholds |
+| 5.3 | AI evaluation pipeline | Deterministic and live gates executed; result JSON review pending | Confirm all published quality metrics pass |
 
 ## Immediate next actions
 1. Complete consent and verify the deployed API with a real delegated token.
-2. Configure the application pipeline's service connection, dev environment, and secret token; replace the expiring delegated-token secret with a sustainable unattended authentication flow before scheduled live evaluations.
-3. Add Azure Storage/Monitor read-only integrations and their authorization tests.
-4. Run the live Foundry pipeline gate after consent/setup and test the remaining demonstration scenarios.
-5. Validate and deploy the production-like environment after dev verification.
+2. Review the successful application run's published live-evaluation JSON and confirm every threshold.
+3. Configure and run the Terraform pipeline using the existing service connection, dev state backend, and approval controls.
+4. Replace the expiring delegated-token secret with a sustainable unattended authentication flow before scheduled live evaluations.
+5. Add Azure Storage/Monitor read-only integrations and their authorization tests.
+6. Configure a separate remote backend and approval process before any production-like Terraform plan/apply.
 
 ## Decision log
 - Initial MVP is read-only, no remediation execution.
@@ -41,4 +42,6 @@ Statuses: **Deployed (dev)** = confirmed in the dev Terraform state/Azure invent
 - The initial `INC-2027-001` evaluation suite is implemented in `evaluations/`; its deterministic local report meets all proposed thresholds. Live-model evaluation remains to be run and wired into CI.
 - API v0.3.0 configures Azure Monitor OpenTelemetry from the Terraform-managed Application Insights connection string. A live Foundry investigation produced a successful HTTP request span, correlated investigation/inference spans, and a successful OpenAI v1 dependency in `log-fo-dev-abiyedev-appi`; telemetry includes incident ID, mode, model, and finding count, not prompt or report contents.
 - API v0.4.0 and Terraform now enforce Microsoft Entra v2 delegated access tokens with the `access_as_user` scope on health, incident, and investigation routes. Unauthenticated health and incident requests returned 401. Signature/issuer/audience/tenant/scope validation and authenticated route behavior pass local tests. A real user token has not yet been obtained because the Azure CLI client has not received delegated consent; complete consent before marking live authenticated access verified.
-- The application pipeline YAML validates dependencies, runs tests and deterministic evaluations, packages source with production dependencies, and defines a main-only dev deployment guarded by pre/post-deploy authenticated smoke tests and live Foundry evaluations. Azure DevOps registration, service connection, environment approvals, a valid delegated token, and an actual pipeline run remain outstanding.
+- The application pipeline completed its first automated dev deployment and live Foundry evaluation task successfully (Azure DevOps run `20261228.1`, per the supplied screenshot). The published result JSON was not available in this repository/session, so all quality thresholds still require artifact inspection.
+- The Terraform infrastructure pipeline YAML validates both roots, scans with Checkov, plans against only the existing dev remote state, rejects resource deletions/replacements, requires manual approval, applies the saved plan, and verifies the dev resource group/App Service. Azure DevOps registration and an actual infrastructure pipeline run remain outstanding; the prod root has no remote backend and is intentionally excluded from apply.
+- Current Checkov scan baseline: 27 advisory findings have no severity metadata; the pipeline's 13 selected blocking security controls pass. Review the full findings before production-like deployment.
