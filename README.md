@@ -335,6 +335,13 @@ for a reliable severity-only gate. The current full scan reports 27 findings
 while the 13 selected blocking controls pass; triage the advisory findings
 before production-like deployment.
 
+Terraform plan and apply operations wait up to 20 minutes for the backend
+state lock to clear, allowing another active pipeline operation to finish.
+They do not disable locking or automatically force-unlock state. If lock
+acquisition still times out, check for another running pipeline using the same
+environment state; only consider a manual unlock after confirming the owning
+Terraform operation has ended and the lock is stale.
+
 Before creating the Azure DevOps pipeline:
 
 1. Install the Microsoft DevLabs Terraform task extension so

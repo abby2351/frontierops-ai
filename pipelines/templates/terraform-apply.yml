@@ -75,7 +75,7 @@ steps:
         terraform -chdir="$TF_ROOT" init -input=false -lockfile=readonly
         terraform -chdir="$TF_ROOT" plan \
           -input=false \
-          -lock-timeout=5m \
+          -lock-timeout="$(terraformLockTimeout)" \
           -out="$refreshed_plan_file"
         terraform -chdir="$TF_ROOT" show -json "$reviewed_plan_file" \
           > "$reviewed_plan_json"
@@ -101,7 +101,7 @@ steps:
         set +e
         terraform -chdir="$TF_ROOT" apply \
           -input=false \
-          -lock-timeout=5m \
+          -lock-timeout="$(terraformLockTimeout)" \
           "$refreshed_plan_file" 2>&1 | tee "$apply_log"
         apply_status=${PIPESTATUS[0]}
         set -e
