@@ -46,6 +46,33 @@ variables:
   - name: apiBaseUrl
     value: "https://app-fo-dev-abiyedev.azurewebsites.net"
 
+  - name: expectedAzureSubscriptionId
+    value: "f1f2c46e-1d94-4e5b-8bb3-aa9f5b7ef140"
+
+  - name: expectedEntraTenantId
+    value: "f6926eb5-201a-479b-b200-f243c4e8420f"
+
+  - name: prodAzureServiceConnection
+    value: "FrontierOps-Prod-ARM"
+
+  - name: prodAzureWebAppName
+    value: "app-fo-prod-abiyedev"
+
+  - name: prodResourceGroup
+    value: "rg-fo-prod-abiyedev"
+
+  - name: prodApiBaseUrl
+    value: "https://app-fo-prod-abiyedev.azurewebsites.net"
+
+  - name: prodEntraApiAudience
+    value: "eaad0737-ed90-456d-81b2-6c6d3774dbbb"
+
+  - name: prodFoundryEndpoint
+    value: "https://ai-fo-prod-abiyedev.openai.azure.com"
+
+  - name: prodAppInsightsName
+    value: "log-fo-prod-abiyedev-appi"
+
 stages:
   - stage: Validate
     displayName: Validate, test, evaluate, and package
@@ -188,3 +215,151 @@ stages:
                   inputs:
                     targetPath: "$(Build.ArtifactStagingDirectory)/live-evaluation"
                     artifact: "frontierops-live-evaluation"
+
+  - stage: DeployProd
+    displayName: Approve, deploy, and evaluate production-like API
+    dependsOn: DeployDev
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+    jobs:
+      - job: ReviewProdRelease
+        displayName: Require human approval for production-like API rollout
+        pool: server
+        timeoutInMinutes: 1440
+        steps:
+          - task: ManualValidation@0
+            timeoutInMinutes: 1440
+            inputs:
+              notifyUsers: ""
+              instructions: >-
+                Review the successful dev deployment and deterministic test
+                results. Confirm the production API registration consent and
+                fresh delegated token are valid for
+                api://$(prodEntraApiAudience)/access_as_user. Approve only the
+                production-like App Service rollout; the package deploy does
+                not modify Terraform state or App Service settings.
+              onTimeout: reject
+
+      - deployment: DeployFrontierOpsProd
+        displayName: Deploy FrontierOps API to production-like App Service
+        dependsOn: ReviewProdRelease
+        variables:
+          - group: frontierops-prod-secrets
+        environment: "frontierops-prod"
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+
+                - download: current
+                  artifact: "frontierops-application"
+
+                - script: |
+                    mkdir -p "$(Build.ArtifactStagingDirectory)/live-evaluation-prod"
+                  displayName: Prepare production live evaluation artifact directory
+
+                - task: UsePythonVersion@0
+                  displayName: Select Python for production smoke and evaluation
+                  inputs:
+                    versionSpec: "$(pythonVersion)"
+
+                - task: AzureCLI@2
+                  displayName: Verify production App Service target before deployment
+                  inputs:
+                    azureSubscription: "$(prodAzureServiceConnection)"
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      subscription_id="$(az account show --query id --output tsv)"
+                      if [[ "$subscription_id" != "$(expectedAzureSubscriptionId)" ]]; then
+                        echo "Production service connection targets an unexpected Azure subscription." >&2
+                        exit 1
+                      fi
+                      app_state="$(az webapp show \
+                        --resource-group "$(prodResourceGroup)" \
+                        --name "$(prodAzureWebAppName)" \
+                        --query state \
+                        --output tsv)"
+                      test "$app_state" = "Running"
+                      echo "Verified production App Service target."
+
+                - task: AzureWebApp@1
+                  displayName: Deploy API package to production-like App Service
+                  inputs:
+                    azureSubscription: "$(prodAzureServiceConnection)"
+                    appType: webAppLinux
+                    appName: "$(prodAzureWebAppName)"
+                    package: "$(Pipeline.Workspace)/frontierops-application/application/frontierops-api.zip"
+                    deploymentMethod: zipDeploy
+
+                - task: AzureCLI@2
+                  displayName: Verify production Entra, Foundry, and monitoring settings
+                  inputs:
+                    azureSubscription: "$(prodAzureServiceConnection)"
+                    scriptType: bash
+                    scriptLocation: inlineScript
+                    inlineScript: |
+                      set -euo pipefail
+                      subscription_id="$(az account show --query id --output tsv)"
+                      if [[ "$subscription_id" != "$(expectedAzureSubscriptionId)" ]]; then
+                        echo "Production service connection targets an unexpected Azure subscription." >&2
+                        exit 1
+                      fi
+                      settings="$(az webapp config appsettings list \
+                        --resource-group "$(prodResourceGroup)" \
+                        --name "$(prodAzureWebAppName)" \
+                        --output json)"
+                      check_setting() {
+                        local name="$1"
+                        local expected="$2"
+                        if ! jq -e --arg name "$name" --arg expected "$expected" \
+                          'any(.[]; .name == $name and .value == $expected)' \
+                          <<<"$settings" >/dev/null; then
+                          echo "Production App Service setting $name is missing or unexpected." >&2
+                          exit 1
+                        fi
+                      }
+                      check_setting ENTRA_TENANT_ID "$(expectedEntraTenantId)"
+                      check_setting ENTRA_API_AUDIENCE "$(prodEntraApiAudience)"
+                      check_setting ENTRA_REQUIRED_SCOPE access_as_user
+                      check_setting FOUNDRY_MODEL_DEPLOYMENT gpt-5.2-prod
+                      check_setting FOUNDRY_OPENAI_ENDPOINT "$(prodFoundryEndpoint)"
+                      check_setting OTEL_SERVICE_NAME frontierops-ai-api-prod
+                      app_insights_connection_string="$(az monitor app-insights component show \
+                        --app "$(prodAppInsightsName)" \
+                        --resource-group "$(prodResourceGroup)" \
+                        --query connectionString \
+                        --output tsv)"
+                      if [[ -z "$app_insights_connection_string" ]] || \
+                        ! jq -e --arg expected "$app_insights_connection_string" \
+                          'any(.[]; .name == "APPLICATIONINSIGHTS_CONNECTION_STRING" and .value == $expected)' \
+                          <<<"$settings" >/dev/null; then
+                        echo "Production App Service is not connected to its production Application Insights resource." >&2
+                        exit 1
+                      fi
+                      echo "Verified production Entra, Foundry, and monitoring settings."
+
+                - script: |
+                    python scripts/smoke_test_api.py
+                  displayName: Verify production Entra protection and authenticated API access
+                  env:
+                    FRONTIEROPS_API_URL: "$(prodApiBaseUrl)"
+                    FRONTIEROPS_API_TOKEN: "$(FRONTIEROPS_PROD_API_TOKEN)"
+
+                - script: |
+                    python -m pip install -r requirements.txt
+                    python -m evaluations.run_evaluations \
+                      --base-url "$(prodApiBaseUrl)" \
+                      --expect-mode foundry \
+                      --output "$(Build.ArtifactStagingDirectory)/live-evaluation-prod/results.json"
+                  displayName: Run evidence-grounded live Foundry evaluations in production-like environment
+                  env:
+                    FRONTIEROPS_API_TOKEN: "$(FRONTIEROPS_PROD_API_TOKEN)"
+
+                - task: PublishPipelineArtifact@1
+                  displayName: Publish production live evaluation results
+                  condition: always()
+                  inputs:
+                    targetPath: "$(Build.ArtifactStagingDirectory)/live-evaluation-prod"
+                    artifact: "frontierops-prod-live-evaluation"

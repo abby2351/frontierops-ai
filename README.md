@@ -290,6 +290,26 @@ successfully. The result JSON was not available here, so inspect its published
 artifact before concluding that every evaluation threshold passed; a green task
 status alone is not a substitute for checking the report metrics.
 
+The application pipeline also contains a production-like release stage after
+the successful dev deployment. Before enabling it, authorize
+`FrontierOps-Prod-ARM` only for this pipeline with deployment rights scoped to
+`rg-fo-prod-abiyedev`, create/authorize the `frontierops-prod` environment, and
+configure its independent approval/check policies. The stage also pauses for
+manual validation before deployment. Create and authorize a
+`frontierops-prod-secrets` variable group containing
+`FRONTIEROPS_PROD_API_TOKEN` as a secret: it must be a fresh, consented
+delegated token for
+`api://eaad0737-ed90-456d-81b2-6c6d3774dbbb/access_as_user`. Do not reuse the
+development token or place tokens in source control. The stage checks the
+production subscription and App Service, deploys the same tested package,
+confirms the production Entra audience, `gpt-5.2-prod` Foundry endpoint/model,
+and Application Insights setting remain configured, verifies anonymous
+requests are denied and authenticated requests succeed, then runs the live
+evidence-grounded evaluation and publishes its JSON artifact. ZIP deployment
+does not run Terraform or modify Terraform state. A successful YAML change
+alone does not deploy the app: the Azure DevOps prerequisites, approval, valid
+production token, and successful live evaluation are still required.
+
 ## Azure DevOps Terraform infrastructure pipeline
 
 The infrastructure pipeline is defined in
