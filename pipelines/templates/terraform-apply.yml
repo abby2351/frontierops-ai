@@ -49,9 +49,18 @@ steps:
         fi
         export TF_VAR_subscription_id="$subscription_id"
         export TF_VAR_entra_tenant_id="$tenant_id"
-        reviewed_plan_text="$(Pipeline.Workspace)/${{ parameters.artifactName }}/${{ parameters.environmentName }}-plan.txt"
+        reviewed_plan_file="$(Pipeline.Workspace)/${{ parameters.artifactName }}/${{ parameters.environmentName }}.tfplan"
+        reviewed_plan_json="$(Agent.TempDirectory)/${{ parameters.environmentName }}-reviewed-plan.json"
         refreshed_plan_file="$(Agent.TempDirectory)/${{ parameters.environmentName }}-apply.tfplan"
-        refreshed_plan_text="$(Agent.TempDirectory)/${{ parameters.environmentName }}-apply-plan.txt"
+        refreshed_plan_json="$(Agent.TempDirectory)/${{ parameters.environmentName }}-apply-plan.json"
+        apply_log=""
+        cleanup() {
+          rm -f "$refreshed_plan_file" "$reviewed_plan_json" "$refreshed_plan_json"
+          if [[ -n "$apply_log" ]]; then
+            rm -f "$apply_log"
+          fi
+        }
+        trap cleanup EXIT
 
         if ! az storage blob list \
           --account-name "$STATE_STORAGE_ACCOUNT" \
@@ -68,24 +77,27 @@ steps:
           -input=false \
           -lock-timeout=5m \
           -out="$refreshed_plan_file"
+        terraform -chdir="$TF_ROOT" show -json "$reviewed_plan_file" \
+          > "$reviewed_plan_json"
+        terraform -chdir="$TF_ROOT" show -json "$refreshed_plan_file" \
+          > "$refreshed_plan_json"
         terraform -chdir="$TF_ROOT" show -json "$refreshed_plan_file" \
           | python3 "$(Build.SourcesDirectory)/scripts/check_terraform_plan.py"
-        terraform -chdir="$TF_ROOT" show -no-color "$refreshed_plan_file" \
-          > "$refreshed_plan_text"
 
-        if ! cmp -s "$reviewed_plan_text" "$refreshed_plan_text"; then
-          change_count="$(terraform -chdir="$TF_ROOT" show -json "$refreshed_plan_file" \
-            | python3 -c 'import json, sys; plan = json.load(sys.stdin); resources = sum(change.get("change", {}).get("actions") not in (["no-op"], ["read"]) for change in plan.get("resource_changes", [])); outputs = sum(change.get("actions") != ["no-op"] for change in plan.get("output_changes", {}).values()); print(resources + outputs)')"
-          if [[ "$change_count" -eq 0 ]]; then
-            echo "${{ parameters.environmentName }} state already matches the approved configuration; no apply is needed."
-            exit 0
-          fi
-          echo "The refreshed plan differs from the reviewed artifact. State or remote infrastructure changed after approval. No changes were applied; rerun planning and review the current plan." >&2
+        change_count="$(terraform -chdir="$TF_ROOT" show -json "$refreshed_plan_file" \
+          | python3 -c 'import json, sys; plan = json.load(sys.stdin); resources = sum(change.get("change", {}).get("actions") not in (["no-op"], ["read"]) for change in plan.get("resource_changes", [])); outputs = sum(change.get("actions") != ["no-op"] for change in plan.get("output_changes", {}).values()); print(resources + outputs)')"
+        if [[ "$change_count" -eq 0 ]]; then
+          echo "${{ parameters.environmentName }} state already matches the approved configuration; no apply is needed."
+          exit 0
+        fi
+
+        if ! python3 "$(Build.SourcesDirectory)/scripts/compare_terraform_plans.py" \
+          "$reviewed_plan_json" "$refreshed_plan_json"; then
+          echo "The refreshed plan contains pending changes outside the approved plan. No changes were applied; rerun planning and review the current plan." >&2
           exit 1
         fi
 
         apply_log="$(mktemp)"
-        trap 'rm -f "$apply_log"' EXIT
         set +e
         terraform -chdir="$TF_ROOT" apply \
           -input=false \

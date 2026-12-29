@@ -323,16 +323,17 @@ runs independently of the dev apply stage, so a failed dev deployment does not
 hide production planning. Production apply also targets the
 `frontierops-prod` Azure DevOps environment and verifies the production
 resource group and App Service afterward. Immediately before apply, the
-pipeline refreshes state and creates a current plan. It applies that plan only
-when its human-readable changes match the approved artifact; if state already
-matches, it skips apply, and if changes differ, it stops for a new plan review.
-This avoids applying stale plans or unreviewed changes. Checkov reports the
-full Terraform scan and blocks changes that fail the explicitly selected
-HTTPS/TLS, private blob access, managed identity, and Key Vault recovery
-controls; its current local checks do not provide severity metadata for a
-reliable severity-only gate. The current full scan reports 27 findings while
-the 13 selected blocking controls pass; triage the advisory findings before
-production-like deployment.
+pipeline refreshes state and creates a current plan. It applies only when every
+pending resource and output change exactly matches the approved plan; reviewed
+changes that have already become no-ops are safely omitted. If a pending change
+is new or differs, it stops for a new plan review, and if state already matches,
+it skips apply. This avoids applying stale plans or unreviewed changes. Checkov
+reports the full Terraform scan and blocks changes that fail the explicitly
+selected HTTPS/TLS, private blob access, managed identity, and Key Vault
+recovery controls; its current local checks do not provide severity metadata
+for a reliable severity-only gate. The current full scan reports 27 findings
+while the 13 selected blocking controls pass; triage the advisory findings
+before production-like deployment.
 
 Before creating the Azure DevOps pipeline:
 
