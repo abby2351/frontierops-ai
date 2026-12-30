@@ -344,6 +344,35 @@ running pipeline using the same environment state; only consider a manual
 unlock after confirming the owning Terraform operation has ended and the lock
 is stale.
 
+### Manually gated Terraform destroy and rebuild
+
+[`pipelines/azure-pipelines-destroy.yml`](pipelines/azure-pipelines-destroy.yml)
+is a separate, manually queued workflow with no CI or PR trigger. Queue it with
+`targetEnvironment` set to `dev`, `prod`, or `both`, and type the exact
+confirmation `DESTROY`. `both` destroys dev first and proceeds to a separately
+reviewed production apply only after dev teardown succeeds; both destroy plans
+are generated before either environment is changed. Each environment
+publishes a destroy plan for review, requires manual validation, and uses its
+existing Azure DevOps deployment environment (including configured approval
+checks) before applying. After approval, the apply stage creates a fresh
+destroy plan and proceeds only when its pending deletes exactly match the
+reviewed plan; it rejects creates, updates, replacements, and an existing
+resource group not included for deletion.
+
+This deletes the selected resource group and **everything in it**, including
+resources not tracked by Terraform. The separate Terraform state Storage
+account/container is outside those resource groups and is not deleted, so the
+normal infrastructure pipeline can recreate resources later. Configure an
+Azure DevOps **Exclusive lock** check on both `frontierops-dev` and
+`frontierops-prod` to prevent apply-versus-destroy overlap across pipelines.
+Never use `-lock=false`; stale backend leases must be investigated and cleared
+only after their owner is confirmed inactive. Restrict destroy pipeline queue
+permissions and plan artifact access to authorized operators; plans may contain
+sensitive values. Create a separate Azure DevOps pipeline for this YAML, limit
+its queue permissions, and authorize both existing service connections and
+deployment environments for it. After infrastructure is rebuilt, use the
+application pipeline to redeploy and validate the API packages.
+
 Before creating the Azure DevOps pipeline:
 
 1. Install the Microsoft DevLabs Terraform task extension so

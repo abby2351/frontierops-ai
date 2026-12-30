@@ -1,0 +1,248 @@
+trigger: none
+pr: none
+
+parameters:
+  - name: targetEnvironment
+    displayName: Environment to destroy
+    type: string
+    default: none
+    values:
+      - none
+      - dev
+      - prod
+      - both
+
+  - name: confirmation
+    displayName: Type DESTROY to confirm
+    type: string
+    default: NOT_CONFIRMED
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  terraformVersion: "1.11.4"
+  terraformLockTimeout: "20m"
+  azureServiceConnection: "FrontierOps-Dev-ARM"
+  prodAzureServiceConnection: "FrontierOps-Prod-ARM"
+  expectedAzureSubscriptionId: "f1f2c46e-1d94-4e5b-8bb3-aa9f5b7ef140"
+  expectedEntraTenantId: "f6926eb5-201a-479b-b200-f243c4e8420f"
+  terraformDevSuffix: "abiyedev"
+  entraApiAudience: "df8b6c1c-1210-4832-9914-1d048050b041"
+  terraformProdSuffix: "abiyedev"
+  prodEntraApiAudience: "eaad0737-ed90-456d-81b2-6c6d3774dbbb"
+
+stages:
+  - stage: Validate
+    displayName: Validate destroy request and Terraform configuration
+    jobs:
+      - job: ValidateDestroyRequest
+        steps:
+          - task: UsePythonVersion@0
+            displayName: Select Python 3.11 for plan safety tests
+            inputs:
+              versionSpec: "3.11"
+
+          - script: |
+              set -euo pipefail
+              if [[ "$DESTROY_CONFIRMATION" != "DESTROY" ]]; then
+                echo "Queue this pipeline with confirmation=DESTROY." >&2
+                exit 1
+              fi
+              if [[ "$TARGET_ENVIRONMENT" != "dev" && \
+                    "$TARGET_ENVIRONMENT" != "prod" && \
+                    "$TARGET_ENVIRONMENT" != "both" ]]; then
+                echo "Choose dev, prod, or both; 'none' is not a valid destroy request." >&2
+                exit 1
+              fi
+              echo "Explicit destroy request confirmed for: $TARGET_ENVIRONMENT"
+            displayName: Require explicit destructive confirmation
+            env:
+              DESTROY_CONFIRMATION: "${{ parameters.confirmation }}"
+              TARGET_ENVIRONMENT: "${{ parameters.targetEnvironment }}"
+
+          - script: |
+              python -m pip install --disable-pip-version-check pytest
+              python -m pytest tests/test_terraform_plan.py tests/test_terraform_destroy_plan.py
+            displayName: Test plan safety and destroy-only guards
+
+          - task: TerraformInstaller@1
+            displayName: Install Terraform $(terraformVersion)
+            inputs:
+              terraformVersion: "$(terraformVersion)"
+
+          - script: |
+              set -euo pipefail
+              terraform fmt -check -recursive infrastructure/terraform
+              for environment in dev prod; do
+                root="infrastructure/terraform/environments/${environment}"
+                terraform -chdir="${root}" init \
+                  -backend=false \
+                  -input=false \
+                  -lockfile=readonly
+                terraform -chdir="${root}" validate
+              done
+            displayName: Validate both Terraform roots without backend access
+
+  - stage: PlanDevDestroy
+    displayName: Plan destruction of dev resources
+    dependsOn: Validate
+    condition: and(succeeded(), in('${{ parameters.targetEnvironment }}', 'dev', 'both'))
+    jobs:
+      - job: PlanDevDestroyResources
+        steps:
+          - checkout: self
+          - template: templates/terraform-destroy-plan.yml
+            parameters:
+              environmentDirectory: infrastructure/terraform/environments/dev
+              serviceConnection: "$(azureServiceConnection)"
+              expectedSubscriptionId: "$(expectedAzureSubscriptionId)"
+              tenantId: "$(expectedEntraTenantId)"
+              suffix: "$(terraformDevSuffix)"
+              apiAudience: "$(entraApiAudience)"
+              environmentName: dev
+              resourceGroupName: rg-fo-dev-abiyedev
+              stateStorageAccount: stfrontieropstf366178
+              stateContainerName: tfstate
+              confirmation: "${{ parameters.confirmation }}"
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish dev destroy plan for review
+            inputs:
+              targetPath: "$(Build.ArtifactStagingDirectory)/terraform-dev-destroy"
+              artifact: frontierops-dev-destroy-plan
+
+  - stage: ApproveDevDestroy
+    displayName: Approve dev resource destruction
+    dependsOn: PlanDevDestroy
+    condition: and(succeeded(), in('${{ parameters.targetEnvironment }}', 'dev', 'both'))
+    jobs:
+      - job: ReviewDevDestroyPlan
+        pool: server
+        timeoutInMinutes: 1440
+        steps:
+          - task: ManualValidation@0
+            timeoutInMinutes: 1440
+            inputs:
+              notifyUsers: ""
+              instructions: >-
+                Inspect the frontierops-dev-destroy-plan artifact and
+                dev-destroy-plan.txt. This permanently deletes resource group
+                rg-fo-dev-abiyedev and every resource inside it, including any
+                resource not tracked in Terraform state. The Terraform backend
+                and resources outside this resource group are not targets.
+                Rebuild dev later by running
+                azure-pipelines-infra.yml and approving its dev plan. Reject
+                if any planned action is not a delete, no-op, or read.
+              onTimeout: reject
+
+  - stage: DestroyDev
+    displayName: Destroy approved dev resources
+    dependsOn: ApproveDevDestroy
+    condition: and(succeeded(), in('${{ parameters.targetEnvironment }}', 'dev', 'both'))
+    jobs:
+      - deployment: ApplyDevDestroyPlan
+        displayName: Apply reviewed dev destroy plan
+        environment: frontierops-dev
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: templates/terraform-destroy-apply.yml
+                  parameters:
+                    environmentDirectory: infrastructure/terraform/environments/dev
+                    serviceConnection: "$(azureServiceConnection)"
+                    expectedSubscriptionId: "$(expectedAzureSubscriptionId)"
+                    tenantId: "$(expectedEntraTenantId)"
+                    suffix: "$(terraformDevSuffix)"
+                    apiAudience: "$(entraApiAudience)"
+                    environmentName: dev
+                    resourceGroupName: rg-fo-dev-abiyedev
+                    artifactName: frontierops-dev-destroy-plan
+                    stateStorageAccount: stfrontieropstf366178
+                    stateContainerName: tfstate
+                    confirmation: "${{ parameters.confirmation }}"
+
+  - stage: PlanProdDestroy
+    displayName: Plan destruction of production-like resources
+    dependsOn: Validate
+    condition: and(succeeded(), in('${{ parameters.targetEnvironment }}', 'prod', 'both'))
+    jobs:
+      - job: PlanProdDestroyResources
+        steps:
+          - checkout: self
+          - template: templates/terraform-destroy-plan.yml
+            parameters:
+              environmentDirectory: infrastructure/terraform/environments/prod
+              serviceConnection: "$(prodAzureServiceConnection)"
+              expectedSubscriptionId: "$(expectedAzureSubscriptionId)"
+              tenantId: "$(expectedEntraTenantId)"
+              suffix: "$(terraformProdSuffix)"
+              apiAudience: "$(prodEntraApiAudience)"
+              environmentName: prod
+              resourceGroupName: rg-fo-prod-abiyedev
+              stateStorageAccount: stfotfstateprodabiyedev
+              stateContainerName: tfstate
+              confirmation: "${{ parameters.confirmation }}"
+
+          - task: PublishPipelineArtifact@1
+            displayName: Publish production destroy plan for review
+            inputs:
+              targetPath: "$(Build.ArtifactStagingDirectory)/terraform-prod-destroy"
+              artifact: frontierops-prod-destroy-plan
+
+  - stage: ApproveProdDestroy
+    displayName: Approve production-like resource destruction
+    dependsOn:
+      - PlanProdDestroy
+      - DestroyDev
+    condition: and(not(failed()), not(canceled()), eq(dependencies.PlanProdDestroy.result, 'Succeeded'), in(dependencies.DestroyDev.result, 'Succeeded', 'Skipped'), in('${{ parameters.targetEnvironment }}', 'prod', 'both'))
+    jobs:
+      - job: ReviewProdDestroyPlan
+        pool: server
+        timeoutInMinutes: 1440
+        steps:
+          - task: ManualValidation@0
+            timeoutInMinutes: 1440
+            inputs:
+              notifyUsers: ""
+              instructions: >-
+                Inspect the frontierops-prod-destroy-plan artifact and
+                prod-destroy-plan.txt, confirm all production-like resources
+                and data in resource group rg-fo-prod-abiyedev may be
+                permanently deleted, including any resource not tracked in
+                Terraform state, and review the cost and recovery impact. The
+                Terraform backend and resources outside this resource group
+                are not targets. Rebuild later using
+                azure-pipelines-infra.yml.
+                Reject if any action is not a delete, no-op, or read.
+              onTimeout: reject
+
+  - stage: DestroyProd
+    displayName: Destroy approved production-like resources
+    dependsOn: ApproveProdDestroy
+    condition: and(succeeded(), in('${{ parameters.targetEnvironment }}', 'prod', 'both'))
+    jobs:
+      - deployment: ApplyProdDestroyPlan
+        displayName: Apply reviewed production destroy plan
+        environment: frontierops-prod
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - template: templates/terraform-destroy-apply.yml
+                  parameters:
+                    environmentDirectory: infrastructure/terraform/environments/prod
+                    serviceConnection: "$(prodAzureServiceConnection)"
+                    expectedSubscriptionId: "$(expectedAzureSubscriptionId)"
+                    tenantId: "$(expectedEntraTenantId)"
+                    suffix: "$(terraformProdSuffix)"
+                    apiAudience: "$(prodEntraApiAudience)"
+                    environmentName: prod
+                    resourceGroupName: rg-fo-prod-abiyedev
+                    artifactName: frontierops-prod-destroy-plan
+                    stateStorageAccount: stfotfstateprodabiyedev
+                    stateContainerName: tfstate
+                    confirmation: "${{ parameters.confirmation }}"

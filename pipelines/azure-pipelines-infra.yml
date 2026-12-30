@@ -7,9 +7,12 @@ trigger:
     include:
       - infrastructure/terraform/**
       - pipelines/azure-pipelines-infra.yml
+      - pipelines/azure-pipelines-destroy.yml
       - pipelines/templates/**
       - scripts/check_terraform_plan.py
+      - scripts/check_terraform_destroy_plan.py
       - tests/test_terraform_plan.py
+      - tests/test_terraform_destroy_plan.py
 
 pr:
   branches:
@@ -19,9 +22,12 @@ pr:
     include:
       - infrastructure/terraform/**
       - pipelines/azure-pipelines-infra.yml
+      - pipelines/azure-pipelines-destroy.yml
       - pipelines/templates/**
       - scripts/check_terraform_plan.py
+      - scripts/check_terraform_destroy_plan.py
       - tests/test_terraform_plan.py
+      - tests/test_terraform_destroy_plan.py
 
 pool:
   vmImage: ubuntu-latest
@@ -66,6 +72,16 @@ stages:
                 terraform -chdir="${root}" validate
               done
             displayName: Run Terraform format and validation
+
+          - task: UsePythonVersion@0
+            displayName: Select Python 3.11 for plan safety tests
+            inputs:
+              versionSpec: "3.11"
+
+          - script: |
+              python -m pip install --disable-pip-version-check pytest
+              python -m pytest tests/test_terraform_plan.py tests/test_terraform_destroy_plan.py
+            displayName: Test Terraform plan and destroy safety guards
 
       - job: TerraformSecurityScan
         displayName: Scan Terraform and enforce mandatory security controls
