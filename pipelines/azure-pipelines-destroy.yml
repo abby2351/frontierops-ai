@@ -63,7 +63,7 @@ stages:
 
           - script: |
               python -m pip install --disable-pip-version-check pytest
-              python -m pytest tests/test_terraform_plan.py tests/test_terraform_destroy_plan.py
+              python -m pytest tests/test_terraform_plan.py tests/test_terraform_destroy_plan.py tests/test_destroy_pipeline_stages.py
             displayName: Test plan safety and destroy-only guards
 
           - task: TerraformInstaller@1
@@ -198,8 +198,9 @@ stages:
     displayName: Approve production-like resource destruction
     dependsOn:
       - PlanProdDestroy
-      - DestroyDev
-    condition: and(not(failed()), not(canceled()), eq(dependencies.PlanProdDestroy.result, 'Succeeded'), in(dependencies.DestroyDev.result, 'Succeeded', 'Skipped'), in('${{ parameters.targetEnvironment }}', 'prod', 'both'))
+      - ${{ if eq(parameters.targetEnvironment, 'both') }}:
+          - DestroyDev
+    condition: and(succeeded(), in('${{ parameters.targetEnvironment }}', 'prod', 'both'))
     jobs:
       - job: ReviewProdDestroyPlan
         pool: server

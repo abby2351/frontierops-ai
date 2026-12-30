@@ -350,8 +350,9 @@ is stale.
 is a separate, manually queued workflow with no CI or PR trigger. Queue it with
 `targetEnvironment` set to `dev`, `prod`, or `both`, and type the exact
 confirmation `DESTROY`. `both` destroys dev first and proceeds to a separately
-reviewed production apply only after dev teardown succeeds; both destroy plans
-are generated before either environment is changed. Each environment
+reviewed production apply only after dev teardown succeeds; production-only
+requests do not depend on or wait for the dev stages. Both destroy plans are
+generated before either environment is changed. Each environment
 publishes a destroy plan for review, requires manual validation, and uses its
 existing Azure DevOps deployment environment (including configured approval
 checks) before applying. After approval, the apply stage creates a fresh
