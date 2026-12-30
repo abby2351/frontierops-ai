@@ -91,6 +91,7 @@ steps:
       EXPECTED_TENANT_ID: "${{ parameters.tenantId }}"
       TF_VAR_suffix: "${{ parameters.suffix }}"
       TF_VAR_entra_api_audience: "${{ parameters.apiAudience }}"
+      TF_VAR_prevent_resource_group_deletion_if_not_empty: "false"
       DESTROY_CONFIRMATION: "${{ parameters.confirmation }}"
       ENVIRONMENT_NAME: "${{ parameters.environmentName }}"
       RESOURCE_GROUP_NAME: "${{ parameters.resourceGroupName }}"

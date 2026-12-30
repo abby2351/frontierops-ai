@@ -1,6 +1,11 @@
 variable "subscription_id" {
   type = string
 }
+variable "prevent_resource_group_deletion_if_not_empty" {
+  description = "Keep AzureRM's non-empty resource group deletion safeguard enabled unless an explicitly approved destroy run disables it."
+  type        = bool
+  default     = true
+}
 variable "entra_tenant_id" {
   description = "Microsoft Entra tenant that issues production API access tokens"
   type        = string

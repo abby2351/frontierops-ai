@@ -360,11 +360,16 @@ reviewed plan; it rejects creates, updates, replacements, and an existing
 resource group not included for deletion.
 
 This deletes the selected resource group and **everything in it**, including
-resources not tracked by Terraform. Because Key Vault purge protection is
-enabled, the vault is soft-deleted and remains recoverable until Azure permits
-purge; this workflow does not bypass that protection. The separate Terraform
-state Storage account/container is outside those resource groups and is not
-deleted, so the normal infrastructure pipeline can recreate resources later.
+resources not tracked by Terraform. The normal infrastructure pipeline keeps
+AzureRM's non-empty resource group deletion safeguard enabled. Only the
+confirmed destroy plan/apply sets
+`prevent_resource_group_deletion_if_not_empty=false`, allowing Azure's
+resource-group delete API to remove orphaned nested resources such as
+Application Insights smart-detection rules. Because Key Vault purge protection
+is enabled, the vault is soft-deleted and remains recoverable until Azure
+permits purge; this workflow does not bypass that protection. The separate
+Terraform state Storage account/container is outside those resource groups and
+is not deleted, so the normal infrastructure pipeline can recreate resources later.
 Configure an Azure DevOps **Exclusive lock** check on both `frontierops-dev` and
 `frontierops-prod` to prevent apply-versus-destroy overlap across pipelines.
 Never use `-lock=false`; stale backend leases must be investigated and cleared
