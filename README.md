@@ -359,6 +359,11 @@ checks) before applying. After approval, the apply stage creates a fresh
 destroy plan and proceeds only when its pending deletes exactly match the
 reviewed plan; it rejects creates, updates, replacements, and an existing
 resource group not included for deletion.
+If a previous attempt already deleted the Azure resources but failed while
+polling the resource group, a fresh plan may contain no pending deletions. The
+approved apply still applies that refreshed plan so Terraform can persist the
+provider's refreshed state instead of exiting with stale objects in the remote
+state.
 
 This deletes the selected resource group and **everything in it**, including
 resources not tracked by Terraform. The normal infrastructure pipeline keeps

@@ -103,8 +103,7 @@ steps:
 
         change_count="$(python3 -c 'import json, sys; plan = json.load(open(sys.argv[1], encoding="utf-8")); resources = sum(change.get("change", {}).get("actions") not in (["no-op"], ["read"]) for change in plan.get("resource_changes", [])); outputs = sum(change.get("actions") != ["no-op"] for change in plan.get("output_changes", {}).values()); print(resources + outputs)' "$refreshed_plan_json")"
         if [[ "$change_count" -eq 0 ]]; then
-          echo "The ${{ parameters.environmentName }} Terraform state is already empty; no destroy is needed."
-          exit 0
+          echo "No resource deletions remain; applying the refreshed plan to reconcile Terraform state."
         fi
 
         if ! python3 "$(Build.SourcesDirectory)/scripts/compare_terraform_plans.py" \
