@@ -124,6 +124,8 @@ steps:
         if [[ "$apply_status" -ne 0 ]]; then
           if grep -Fq "Saved plan is stale" "$apply_log"; then
             echo "Terraform rejected the destroy plan because state changed during apply. Nothing was retried; regenerate and review a new destroy plan." >&2
+          elif grep -Fq "Microsoft.Resources/subscriptions/resourceGroups/read" "$apply_log"; then
+            echo "Terraform could not poll resource-group deletion after Azure removed the resource-group-scoped Contributor grant. Assign the pipeline service principal the custom FrontierOps Resource Group Deletion Reader role, containing only Microsoft.Resources/subscriptions/resourceGroups/read, at subscription scope. Allow RBAC propagation, then queue a new destroy run to refresh and review state; do not reuse this plan." >&2
           else
             echo "Terraform destroy failed. Review the diagnostics; no automatic retry was attempted." >&2
           fi

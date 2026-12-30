@@ -391,13 +391,23 @@ match that condition. Key Vault soft-delete inspection separately requires
 `Microsoft.KeyVault/locations/deletedVaults/read`; the pipeline identities
 have a custom role containing only that action because it is evaluated at
 subscription scope. It grants no vault-data access and no purge permission.
-After a final teardown, revoke the subscription-scoped metadata-reader role
-assignments if the destroy pipelines no longer need them; the custom role
-definition itself grants nothing without an assignment. A rebuild creates new
-managed-identity principal IDs, so refresh the conditional role-assignment
-permissions before the next destroy run. Allow Azure RBAC time to propagate,
-then queue a new destroy run so it creates and reviews a fresh plan after any
-partial teardown.
+They also need a separate custom role named `FrontierOps Resource Group
+Deletion Reader`, assigned at subscription scope, with only the action
+`Microsoft.Resources/subscriptions/resourceGroups/read`. The destroy
+pipeline's `Contributor` grant is scoped to the resource group; Azure removes
+that scope as asynchronous deletion proceeds, while Terraform still needs to
+read the resource group to confirm deletion. This narrow subscription-level
+grant allows only resource-group metadata reads; it does not grant resource
+access, create/delete operations, or role-assignment permissions. Create the
+role definition with only that action and the current subscription in
+`AssignableScopes`, then assign it at subscription scope to each dev/prod
+pipeline service principal that may run destroy. After a final teardown,
+revoke the subscription-scoped read-only role assignments if the destroy
+pipelines no longer need them; the custom role definitions themselves grant
+nothing without assignments. A rebuild creates new managed-identity principal
+IDs, so refresh the conditional role-assignment permissions before the next
+destroy run. Allow Azure RBAC time to propagate, then queue a new destroy run
+so it creates and reviews a fresh plan after any partial teardown.
 
 Before creating the Azure DevOps pipeline:
 

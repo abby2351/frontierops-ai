@@ -53,3 +53,13 @@ OpenAI User` roles; do not grant role-assignment permissions at subscription
 scope. Terraform explicitly sends `principal_type = "ServicePrincipal"` for
 both assignments so the constrained authorization condition can match the
 request.
+
+The production destroy pipeline service principal also needs a separate custom
+role assignment at subscription scope with only the action
+`Microsoft.Resources/subscriptions/resourceGroups/read`. The resource-group
+scoped `Contributor` grant disappears during asynchronous group deletion, but
+Terraform still needs this read action to poll until deletion completes. This
+permission is metadata-read-only and does not grant resource access,
+create/delete operations, or role-assignment permissions. See the repository
+README's destroy pipeline RBAC section for the custom role setup and equivalent
+dev requirement.
