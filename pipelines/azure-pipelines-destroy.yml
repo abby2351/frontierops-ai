@@ -127,10 +127,12 @@ stages:
               notifyUsers: ""
               instructions: >-
                 Inspect the frontierops-dev-destroy-plan artifact and
-                dev-destroy-plan.txt. This permanently deletes resource group
+                dev-destroy-plan.txt. This deletes resource group
                 rg-fo-dev-abiyedev and every resource inside it, including any
-                resource not tracked in Terraform state. The Terraform backend
-                and resources outside this resource group are not targets.
+                resource not tracked in Terraform state. The purge-protected
+                Key Vault will remain soft-deleted and recoverable until Azure
+                permits purge. The Terraform backend and resources outside this
+                resource group are not targets.
                 Rebuild dev later by running
                 azure-pipelines-infra.yml and approving its dev plan. Reject
                 if any planned action is not a delete, no-op, or read.
@@ -213,8 +215,10 @@ stages:
                 and data in resource group rg-fo-prod-abiyedev may be
                 permanently deleted, including any resource not tracked in
                 Terraform state, and review the cost and recovery impact. The
-                Terraform backend and resources outside this resource group
-                are not targets. Rebuild later using
+                purge-protected Key Vault will remain soft-deleted and
+                recoverable until Azure permits purge. The Terraform backend
+                and resources outside this resource group are not targets.
+                Rebuild later using
                 azure-pipelines-infra.yml.
                 Reject if any action is not a delete, no-op, or read.
               onTimeout: reject

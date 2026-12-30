@@ -360,10 +360,12 @@ reviewed plan; it rejects creates, updates, replacements, and an existing
 resource group not included for deletion.
 
 This deletes the selected resource group and **everything in it**, including
-resources not tracked by Terraform. The separate Terraform state Storage
-account/container is outside those resource groups and is not deleted, so the
-normal infrastructure pipeline can recreate resources later. Configure an
-Azure DevOps **Exclusive lock** check on both `frontierops-dev` and
+resources not tracked by Terraform. Because Key Vault purge protection is
+enabled, the vault is soft-deleted and remains recoverable until Azure permits
+purge; this workflow does not bypass that protection. The separate Terraform
+state Storage account/container is outside those resource groups and is not
+deleted, so the normal infrastructure pipeline can recreate resources later.
+Configure an Azure DevOps **Exclusive lock** check on both `frontierops-dev` and
 `frontierops-prod` to prevent apply-versus-destroy overlap across pipelines.
 Never use `-lock=false`; stale backend leases must be investigated and cleared
 only after their owner is confirmed inactive. Restrict destroy pipeline queue
@@ -372,6 +374,25 @@ sensitive values. Create a separate Azure DevOps pipeline for this YAML, limit
 its queue permissions, and authorize both existing service connections and
 deployment environments for it. After infrastructure is rebuilt, use the
 application pipeline to redeploy and validate the API packages.
+
+Before a destroy run, the dev and production pipeline identities also need
+permission to remove only their workload's Storage Blob Data Reader and
+Cognitive Services OpenAI User assignments. Grant conditional `Role Based
+Access Control Administrator` at the matching environment's Storage and
+Foundry account scopes, with the condition restricted to those two role IDs
+and that environment's current managed-identity principal ID. The Terraform
+role assignments explicitly set `principal_type = "ServicePrincipal"` to
+match that condition. Key Vault soft-delete inspection separately requires
+`Microsoft.KeyVault/locations/deletedVaults/read`; the pipeline identities
+have a custom role containing only that action because it is evaluated at
+subscription scope. It grants no vault-data access and no purge permission.
+After a final teardown, revoke the subscription-scoped metadata-reader role
+assignments if the destroy pipelines no longer need them; the custom role
+definition itself grants nothing without an assignment. A rebuild creates new
+managed-identity principal IDs, so refresh the conditional role-assignment
+permissions before the next destroy run. Allow Azure RBAC time to propagate,
+then queue a new destroy run so it creates and reviews a fresh plan after any
+partial teardown.
 
 Before creating the Azure DevOps pipeline:
 
